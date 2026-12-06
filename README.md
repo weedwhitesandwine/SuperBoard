@@ -4,7 +4,7 @@
 
 A **dashboard and picture frame for the Supernote** Manta and Nomad. Open it and the tablet becomes a calm, e-ink wall board: the time, the weather, the week ahead, the headlines, the markets and your team's next match. Or a slideshow of your own photos.
 
-It is an ordinary app you open and close. It doesn't run in the background, doesn't start by itself and doesn't change anything else on the tablet: close it and your Supernote is exactly as before. Uninstall it and it's gone.
+It is an ordinary app you open and close. While it's open it keeps the tablet awake ([see below](#sleep-power-off-and-battery)). It doesn't run in the background, doesn't start by itself and doesn't change anything else on the tablet: close it and your Supernote is exactly as before. Uninstall it and it's gone.
 
 Everything comes straight over the tablet's own Wi-Fi from free public sources. There's no account, no server of ours and no tracking.
 
@@ -89,9 +89,14 @@ To close SuperBoard, tap the board and choose **Close** in the bar along the bot
 
 Leaving it any other way (Home, a gesture, another app) closes it too, so it never waits behind the Supernote's own screens and comes back by itself. It turns the screen the way you chose only while it's open; once it closes, the tablet goes back to its own rotation. Letting the screen sleep doesn't close it.
 
-## Battery
+## Sleep, power-off and battery
 
-While SuperBoard is open it keeps the screen awake, like a wall clock would. On battery that drains the tablet in time, so for a board that's always up, keep it on its charger. Updating less often (every 30 minutes or every hour) uses less power than every minute.
+**While SuperBoard is open, the tablet stays awake.** Like a wall clock, it holds the screen on, so the Supernote's own auto-sleep and auto power-off timers don't run: the tablet won't go to sleep or switch itself off for as long as the board is showing, on battery too.
+
+- **Leave SuperBoard** (Close, Home, a gesture or another app) and it closes; the tablet's own sleep and power-off settings apply again straight away.
+- **Press the power button** and the tablet sleeps as usual. SuperBoard stays open underneath and is there again when you wake it. This is the one way of leaving it that doesn't close it.
+- **On battery, an open board drains the tablet in time.** For a board that's always up, keep the tablet on its charger. If you open it on battery, close it when you're done, or it will run until the battery is flat.
+- **Updating less often** (every 30 minutes or every hour) uses less power than every minute.
 
 ## Where the information comes from
 
