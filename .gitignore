@@ -1,0 +1,6 @@
+android/build/
+android/icon-src/build/
+__pycache__/
+*.keystore
+*.pass
+server/

@@ -1,0 +1,454 @@
+package io.github.weedwhitesandwine.superboard;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.text.Html;
+import android.util.Log;
+import android.util.Xml;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.xmlpull.v1.XmlPullParser;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.StringReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Fetches everything over the tablet's own Wi-Fi and keeps the last good copy of each part on disk. */
+final class Fetch {
+    private static final String TAG = "SuperBoard";
+    private final Context ctx;
+    private final Prefs prefs;
+
+    Fetch(Context c, Prefs p) {
+        ctx = c.getApplicationContext();
+        prefs = p;
+    }
+
+    // ---------------------------------------------------------------- plumbing
+    static byte[] getBytes(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(20000);
+        c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0");
+        c.setRequestProperty("Accept", "*/*");
+        int code = c.getResponseCode();
+        if (code >= 300 && code < 400) {   // https -> http hops are not followed automatically
+            String to = c.getHeaderField("Location");
+            c.disconnect();
+            if (to != null) return getBytes(new URL(new URL(url), to).toString());
+        }
+        if (code != 200) throw new Exception("HTTP " + code + " " + url);
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            return out.toByteArray();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    static String get(String url) throws Exception {
+        return new String(getBytes(url), StandardCharsets.UTF_8);
+    }
+
+    static String enc(String s) {
+        try {
+            return URLEncoder.encode(s, "UTF-8");
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    File file(String name) {
+        return new File(ctx.getFilesDir(), name);
+    }
+
+    String read(String name) {
+        try {
+            File f = file(name);
+            return f.exists() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    void write(String name, String data) {
+        try {
+            File tmp = file(name + ".tmp");
+            try (FileOutputStream o = new FileOutputStream(tmp)) {
+                o.write(data.getBytes(StandardCharsets.UTF_8));
+            }
+            tmp.renameTo(file(name));
+        } catch (Exception e) {
+            Log.w(TAG, "write " + name, e);
+        }
+    }
+
+    JSONObject readObj(String name) {
+        try {
+            String s = read(name);
+            return s == null ? null : new JSONObject(s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- weather (Open-Meteo)
+    void weather() throws Exception {
+        if (!prefs.hasCity()) return;
+        boolean f = prefs.fahrenheit();
+        String url = "https://api.open-meteo.com/v1/forecast?latitude=" + prefs.lat() + "&longitude=" + prefs.lon()
+                + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,surface_pressure,weather_code,is_day"
+                + "&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
+                + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max"
+                + "&timezone=auto&forecast_days=7&timeformat=unixtime"
+                + (f ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "");
+        JSONObject j = new JSONObject(get(url));
+        j.put("_t", System.currentTimeMillis());
+        j.put("_f", f);
+        write("weather.json", j.toString());
+    }
+
+    // ---------------------------------------------------------------- markets (Yahoo Finance)
+    void markets() throws Exception {
+        JSONObject old = readObj("markets.json");
+        JSONObject out = new JSONObject();
+        int ok = 0;
+        for (String id : prefs.list("markets")) {
+            String[] m = Catalog.market(id);
+            if (m == null) continue;
+            try {
+                String q = enc(m[2]);
+                JSONObject r = null;
+                Exception last = null;
+                for (int a = 0; a < 3 && r == null; a++) {
+                    try {
+                        r = new JSONObject(get("https://query" + (1 + a % 2) + ".finance.yahoo.com/v8/finance/chart/" + q + "?range=1mo&interval=1d"))
+                                .getJSONObject("chart").getJSONArray("result").getJSONObject(0);
+                    } catch (Exception e) {
+                        last = e;
+                        Thread.sleep(1500);
+                    }
+                }
+                if (r == null) throw last;
+                JSONObject meta = r.getJSONObject("meta");
+                JSONArray close = r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).getJSONArray("close");
+                JSONArray pts = new JSONArray();
+                for (int i = 0; i < close.length(); i++) if (!close.isNull(i)) pts.put(close.getDouble(i));
+                double price = meta.getDouble("regularMarketPrice");
+                double prev = pts.length() >= 2 ? pts.getDouble(pts.length() - 2) : meta.optDouble("chartPreviousClose", price);
+                JSONObject o = new JSONObject();
+                o.put("price", price).put("prev", prev).put("pts", pts).put("time", meta.optLong("regularMarketTime") * 1000);
+                out.put(id, o);
+                ok++;
+            } catch (Exception e) {
+                Log.w(TAG, "market " + id + ": " + e);
+                if (old != null && old.has(id)) out.put(id, old.get(id));
+            }
+            Thread.sleep(250);
+        }
+        if (ok == 0 && old != null) return;   // keep the older prices rather than an empty board
+        out.put("_t", System.currentTimeMillis());
+        write("markets.json", out.toString());
+    }
+
+    // ---------------------------------------------------------------- headlines
+    static final class Item {
+        String src, title, desc;
+        long t;
+    }
+
+    void news() throws Exception {
+        List<List<Item>> per = new ArrayList<>();
+        for (String id : prefs.list("sources")) {
+            String[] s = Catalog.source(id);
+            if (s == null) continue;
+            try {
+                per.add(s[5].equals("cnn") ? cnn(s) : rss(s));
+            } catch (Exception e) {
+                Log.w(TAG, "news " + id + ": " + e);
+            }
+        }
+        JSONArray arr = new JSONArray();
+        java.util.Set<String> seen = new java.util.HashSet<>();  // the same story often runs in two feeds (BBC World and BBC News)
+        for (int i = 0; i < 60 && arr.length() < 40; i++) {     // take turns between the sources, each in its own order
+            boolean any = false;
+            for (List<Item> l : per) {
+                if (i < l.size()) {
+                    Item it = l.get(i);
+                    any = true;
+                    if (!seen.add(it.title.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", ""))) continue;
+                    arr.put(new JSONObject().put("src", it.src).put("title", it.title).put("desc", it.desc == null ? "" : it.desc).put("t", it.t));
+                }
+            }
+            if (!any) break;
+        }
+        if (arr.length() == 0) return;
+        write("news.json", new JSONObject().put("_t", System.currentTimeMillis()).put("items", arr).toString());
+    }
+
+    private static final Pattern SKIP = Pattern.compile("/(videos?|live|av|sounds|iplayer|programmes)/");
+
+    private List<Item> rss(String[] s) throws Exception {
+        XmlPullParser x = Xml.newPullParser();
+        x.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
+        x.setInput(new StringReader(get(s[4])));
+        List<Item> out = new ArrayList<>();
+        Item cur = null;
+        String link = null;
+        for (int ev = x.getEventType(); ev != XmlPullParser.END_DOCUMENT; ev = x.next()) {
+            if (ev == XmlPullParser.START_TAG) {
+                String n = x.getName();
+                if (n.equals("item") || n.equals("entry")) {
+                    cur = new Item();
+                    cur.src = s[3];
+                    link = null;
+                } else if (cur != null) {
+                    switch (n) {
+                        case "title": cur.title = clean(x.nextText()); break;
+                        case "description": case "summary": if (cur.desc == null) cur.desc = clean(x.nextText()); break;
+                        case "link": {
+                            String h = x.getAttributeValue(null, "href");
+                            link = h != null ? h : x.nextText();
+                            break;
+                        }
+                        case "pubDate": case "dc:date": case "updated": case "published": if (cur.t == 0) cur.t = date(x.nextText()); break;
+                        default:
+                    }
+                }
+            } else if (ev == XmlPullParser.END_TAG && cur != null && (x.getName().equals("item") || x.getName().equals("entry"))) {
+                boolean skip = link != null && SKIP.matcher(link).find();
+                if (cur.title != null && !cur.title.isEmpty() && !skip) out.add(cur);
+                cur = null;
+                if (out.size() >= 25) break;
+            }
+        }
+        return out;
+    }
+
+    private List<Item> cnn(String[] s) throws Exception {
+        String h = get(s[4]);
+        Matcher m = Pattern.compile("<li class=\"card--lite\">\\s*<a href=\"[^\"]+\">\\s*(.*?)\\s*</a>", Pattern.DOTALL).matcher(h);
+        List<Item> out = new ArrayList<>();
+        while (m.find() && out.size() < 25) {
+            Item it = new Item();
+            it.src = s[3];
+            it.title = clean(m.group(1));
+            if (!it.title.isEmpty()) out.add(it);
+        }
+        return out;
+    }
+
+    static String clean(String s) {
+        if (s == null) return "";
+        String t = Html.fromHtml(s.replaceAll("(?s)<[^>]+>", " "), Html.FROM_HTML_MODE_LEGACY).toString();
+        return t.replaceAll("\\s+", " ").trim();
+    }
+
+    static long date(String s) {
+        s = s == null ? "" : s.trim();
+        try {
+            return OffsetDateTime.parse(s).toInstant().toEpochMilli();
+        } catch (Exception ignored) {
+        }
+        for (String f : new String[]{"EEE, d MMM yyyy HH:mm:ss Z", "EEE, d MMM yyyy HH:mm:ss zzz", "EEE, d MMM yyyy HH:mm Z", "yyyy-MM-dd'T'HH:mm:ssXXX"}) {
+            try {
+                return new SimpleDateFormat(f, Locale.US).parse(s).getTime();
+            } catch (Exception ignored) {
+            }
+        }
+        return 0;
+    }
+
+    // ---------------------------------------------------------------- your team (ESPN)
+    void team() throws Exception {
+        String lg = prefs.league(), id = prefs.teamId();
+        if (lg.isEmpty() || id.isEmpty() || !prefs.card().equals("team")) return;
+        String base = "https://site.api.espn.com/apis/site/v2/sports/" + lg + "/teams/" + id + "/schedule";
+        boolean soccer = lg.startsWith("soccer/");
+        List<JSONObject> evs = new ArrayList<>();
+        addEvents(evs, new JSONObject(get(base)));
+        if (soccer) addEvents(evs, new JSONObject(get(base + "?fixture=true")));
+        JSONObject next = null, last = null;
+        long now = System.currentTimeMillis(), nextT = Long.MAX_VALUE, lastT = 0;
+        for (JSONObject e : evs) {
+            long t = espnDate(e.optString("date"));
+            JSONObject comp = e.getJSONArray("competitions").getJSONObject(0);
+            JSONObject type = comp.getJSONObject("status").getJSONObject("type");
+            String state = type.optString("state");
+            boolean done = type.optBoolean("completed") || state.equals("post");
+            JSONObject us = null, them = null;
+            JSONArray cs = comp.getJSONArray("competitors");
+            for (int i = 0; i < cs.length(); i++) {
+                JSONObject c = cs.getJSONObject(i);
+                if (c.getJSONObject("team").optString("id").equals(id)) us = c; else them = c;
+            }
+            if (us == null || them == null) continue;
+            JSONObject o = new JSONObject();
+            o.put("t", t).put("opp", them.getJSONObject("team").optString("displayName"))
+                    .put("home", "home".equals(us.optString("homeAway")))
+                    .put("live", state.equals("in"));
+            if (done) {
+                o.put("us", score(us)).put("them", score(them));
+                if (t > lastT) { lastT = t; last = o; }
+            } else if (t < nextT && t > now - 4 * 3600_000L) {
+                nextT = t;
+                next = o;
+            }
+        }
+        JSONObject out = new JSONObject().put("_t", now);
+        if (next != null) out.put("next", next);
+        if (last != null) out.put("last", last);
+        write("team.json", out.toString());
+    }
+
+    private static void addEvents(List<JSONObject> l, JSONObject j) throws Exception {
+        JSONArray a = j.optJSONArray("events");
+        if (a != null) for (int i = 0; i < a.length(); i++) l.add(a.getJSONObject(i));
+    }
+
+    private static String score(JSONObject c) {
+        Object s = c.opt("score");
+        if (s instanceof JSONObject) return ((JSONObject) s).optString("displayValue");
+        return s == null ? "" : String.valueOf(s);
+    }
+
+    static long espnDate(String s) {
+        try {
+            return OffsetDateTime.parse(s).toInstant().toEpochMilli();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** The team's crest, kept on disk. */
+    Bitmap logo() {
+        String url = prefs.teamLogo();
+        if (url.isEmpty()) return null;
+        File f = file("logo-" + Integer.toHexString(url.hashCode()) + ".png");
+        try {
+            if (!f.exists()) {
+                byte[] b = getBytes(url);
+                try (FileOutputStream o = new FileOutputStream(f)) {
+                    o.write(b);
+                }
+            }
+            return BitmapFactory.decodeFile(f.getPath());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static JSONArray teams(String league) throws Exception {
+        JSONArray t = new JSONObject(get("https://site.api.espn.com/apis/site/v2/sports/" + league + "/teams"))
+                .getJSONArray("sports").getJSONObject(0).getJSONArray("leagues").getJSONObject(0).getJSONArray("teams");
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < t.length(); i++) {
+            JSONObject o = t.getJSONObject(i).getJSONObject("team");
+            JSONArray logos = o.optJSONArray("logos");
+            out.put(new JSONObject().put("id", o.optString("id")).put("name", o.optString("displayName"))
+                    .put("short", o.optString("shortDisplayName")).put("logo", logos != null && logos.length() > 0 ? logos.getJSONObject(0).optString("href") : ""));
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- quote of the day (ZenQuotes, FavQs as backup)
+    void quote() throws Exception {
+        if (!prefs.card().equals("quote")) return;
+        String today = LocalDate.now(prefs.zone()).toString();
+        JSONObject old = readObj("quote.json");
+        if (old != null && today.equals(old.optString("day"))) return;
+        String q, a;
+        try {
+            JSONObject o = new JSONArray(get("https://zenquotes.io/api/today")).getJSONObject(0);
+            q = o.optString("q");
+            a = o.optString("a");
+        } catch (Exception e) {
+            JSONObject o = new JSONObject(get("https://favqs.com/api/qotd")).getJSONObject("quote");
+            q = o.optString("body");
+            a = o.optString("author");
+        }
+        if (q == null || q.trim().isEmpty()) throw new Exception("no quote");
+        write("quote.json", new JSONObject().put("q", q.trim()).put("a", a == null ? "" : a.trim()).put("day", today).toString());
+    }
+
+    // ---------------------------------------------------------------- public holidays (Nager.Date)
+    void holidays() throws Exception {
+        String cc = prefs.cityCountry();
+        if (cc.isEmpty()) return;
+        int y = LocalDate.now(prefs.zone()).getYear();
+        for (int year : new int[]{y, y + 1}) {
+            String name = "holidays-" + cc + "-" + year + ".json";
+            if (file(name).exists() && System.currentTimeMillis() - file(name).lastModified() < 7 * 86400_000L) continue;
+            write(name, get("https://date.nager.at/api/v3/PublicHolidays/" + year + "/" + cc));
+        }
+    }
+
+    /** {date, name} of public holidays from today on, nearest first. */
+    List<String[]> upcomingHolidays(ZoneId zone) {
+        List<String[]> out = new ArrayList<>();
+        String cc = prefs.cityCountry();
+        if (cc.isEmpty()) return out;
+        LocalDate today = LocalDate.now(zone);
+        for (int year : new int[]{today.getYear(), today.getYear() + 1}) {
+            try {
+                String s = read("holidays-" + cc + "-" + year + ".json");
+                if (s == null) continue;
+                JSONArray a = new JSONArray(s);
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject h = a.getJSONObject(i);
+                    if (!h.optBoolean("global", true)) continue;
+                    LocalDate d = LocalDate.parse(h.getString("date"));
+                    if (d.isBefore(today)) continue;
+                    String nm = I18n.lang.equals("en") ? h.optString("name") : h.optString("localName", h.optString("name"));
+                    if (!out.isEmpty() && out.get(out.size() - 1)[0].equals(d.toString())) continue;
+                    out.add(new String[]{d.toString(), nm});
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- city search (Open-Meteo geocoding)
+    static JSONArray geocode(String name, String lang) throws Exception {
+        String l = lang.startsWith("zh") ? "zh" : lang;
+        JSONObject j = new JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?count=12&format=json&language=" + l + "&name=" + enc(name)));
+        JSONArray r = j.optJSONArray("results");
+        return r == null ? new JSONArray() : r;
+    }
+
+    /** Fetches every part; one failing part never stops the others. Returns true if anything arrived. */
+    boolean all() {
+        boolean ok = false;
+        try { weather(); ok = true; } catch (Exception e) { Log.w(TAG, "weather: " + e); }
+        try { markets(); ok = true; } catch (Exception e) { Log.w(TAG, "markets: " + e); }
+        try { news(); ok = true; } catch (Exception e) { Log.w(TAG, "news: " + e); }
+        try { team(); ok = true; } catch (Exception e) { Log.w(TAG, "team: " + e); }
+        try { quote(); } catch (Exception e) { Log.w(TAG, "quote: " + e); }
+        try { holidays(); } catch (Exception e) { Log.w(TAG, "holidays: " + e); }
+        if (ok) write("last-ok", String.valueOf(System.currentTimeMillis()));
+        return ok;
+    }
+}

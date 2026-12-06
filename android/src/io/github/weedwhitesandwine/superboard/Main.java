@@ -1,0 +1,302 @@
+package io.github.weedwhitesandwine.superboard;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.os.BatteryManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.WindowManager;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** The board: shows one page at a time, keeps it fresh, swaps pages and photos on their timers. */
+public class Main extends Activity implements BoardView.Host {
+    private Prefs prefs;
+    private Fetch fetch;
+    private BoardView board;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final ExecutorService bg = Executors.newSingleThreadExecutor();
+    private final ExecutorService pics = Executors.newSingleThreadExecutor();
+
+    private boolean fetching, resumed;
+    private long nextFetch, nextSwap, nextPhoto, menuUntil, lastMinute;
+    private List<File> order = new ArrayList<>();
+    private int idx;
+    private int photoJob;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        prefs = new Prefs(this);
+        fetch = new Fetch(this, prefs);
+        board = new BoardView(this, prefs, fetch, this);
+        setContentView(board);
+        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+        else Photos.ensureDir();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        Photos.ensureDir();
+        if (board.page == BoardView.PICTURES) startPhotos();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        setRequestedOrientation(prefs.orientation());
+        immersive();
+        I18n.lang = prefs.lang();
+        board.reload();
+        bg.execute(() -> {
+            Bitmap lg = fetch.logo();
+            h.post(() -> { board.setLogo(lg); board.invalidate(); });
+        });
+        long now = System.currentTimeMillis();
+        String mode = prefs.mode();
+        switch (mode) {
+            case "today": board.page = BoardView.TODAY; break;
+            case "briefing": board.page = BoardView.BRIEFING; break;
+            case "pictures": board.page = BoardView.PICTURES; break;
+            default:
+                int p = prefs.page();
+                board.page = p == BoardView.BRIEFING || p == BoardView.PICTURES ? p : BoardView.TODAY;
+        }
+        nextSwap = now + prefs.swapMin() * 60_000L;
+        if (board.page == BoardView.PICTURES) startPhotos();
+        boolean dirty = prefs.p.getBoolean("dirty", false);
+        String ok = fetch.read("last-ok");
+        long lastOk = ok == null ? 0 : Long.parseLong(ok.trim());
+        if (dirty || now - lastOk >= prefs.updateMin() * 60_000L) {
+            prefs.p.edit().putBoolean("dirty", false).apply();
+            fetchNow();
+        } else {
+            nextFetch = lastOk + prefs.updateMin() * 60_000L;
+        }
+        battery();
+        tick.run();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
+        h.removeCallbacks(tick);
+        prefs.page(board.page);
+        // Stop asking for a rotation as soon as we're left. The Supernote's home screen is see-through
+        // and asks for none, so the system would otherwise keep the tablet turned the way SuperBoard wanted.
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+    }
+
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        board.invalidate();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean f) {
+        super.onWindowFocusChanged(f);
+        if (f) immersive();
+    }
+
+    private void immersive() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    // ---------------------------------------------------------------- timers
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            h.removeCallbacks(this);
+            if (!resumed) return;
+            long now = System.currentTimeMillis();
+            boolean redraw = false;
+            long minute = now / 60_000L;
+            if (minute != lastMinute) {
+                lastMinute = minute;
+                battery();
+                if (board.page != BoardView.PICTURES || prefs.clockTag()) redraw = true;
+            }
+            if (!fetching && now >= nextFetch) fetchNow();
+            if (prefs.mode().equals("turns") && board.page != BoardView.PICTURES && now >= nextSwap) {
+                board.page = board.page == BoardView.TODAY ? BoardView.BRIEFING : BoardView.TODAY;
+                nextSwap = now + prefs.swapMin() * 60_000L;
+                redraw = true;
+            }
+            if (board.page == BoardView.PICTURES && prefs.photoSec() > 0 && nextPhoto > 0 && now >= nextPhoto) step(1);
+            if (board.menu && now >= menuUntil) {
+                board.menu = false;
+                redraw = true;
+            }
+            if (redraw) board.invalidate();
+            long next = (minute + 1) * 60_000L + 200;
+            if (!fetching) next = Math.min(next, nextFetch);
+            if (prefs.mode().equals("turns") && board.page != BoardView.PICTURES) next = Math.min(next, nextSwap);
+            if (board.page == BoardView.PICTURES && prefs.photoSec() > 0 && nextPhoto > 0) next = Math.min(next, nextPhoto);
+            if (board.menu) next = Math.min(next, menuUntil);
+            h.postDelayed(this, Math.max(500, next - System.currentTimeMillis()));
+        }
+    };
+
+    private void battery() {
+        try {
+            Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (i != null) board.battery = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / Math.max(1, i.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void fetchNow() {
+        if (fetching) return;
+        fetching = true;
+        bg.execute(() -> {
+            boolean ok = fetch.all();
+            Bitmap lg = fetch.logo();
+            h.post(() -> {
+                fetching = false;
+                board.setLogo(lg);
+                board.fetchState(!ok);
+                // a failed try comes round again sooner, so a short drop-out doesn't leave the board stale for long
+                long wait = prefs.updateMin() * 60_000L;
+                nextFetch = System.currentTimeMillis() + (ok ? wait : Math.min(wait, 5 * 60_000L));
+                board.reload();
+                tick.run();
+            });
+        });
+    }
+
+    // ---------------------------------------------------------------- photos
+    private void startPhotos() {
+        List<File> all = Photos.list();
+        order = new ArrayList<>();
+        if (prefs.photoSec() == 0) {
+            File one = null;
+            for (File f : all) if (f.getPath().equals(prefs.onePhoto())) one = f;
+            if (one == null && !all.isEmpty()) one = all.get(0);
+            if (one != null) order.add(one);
+        } else {
+            order = Photos.shuffled(all);
+        }
+        idx = 0;
+        if (order.isEmpty()) {
+            board.photo = null;
+            board.photoNote = I18n.t("no_photos");
+            nextPhoto = 0;
+            board.invalidate();
+            return;
+        }
+        show();
+    }
+
+    private void step(int dir) {
+        if (order.isEmpty()) return;
+        idx += dir;
+        if (idx >= order.size()) {
+            File last = order.get(order.size() - 1);
+            order = Photos.shuffled(order);
+            if (order.size() > 1 && order.get(0).equals(last)) order.add(order.remove(0));
+            idx = 0;
+        }
+        if (idx < 0) idx = order.size() - 1;
+        show();
+    }
+
+    private void show() {
+        File f = order.get(idx);
+        int job = ++photoJob;
+        nextPhoto = prefs.photoSec() > 0 ? System.currentTimeMillis() + prefs.photoSec() * 1000L : 0;
+        int w = Math.max(board.getWidth(), 1920), hh = Math.max(board.getHeight(), 1404);
+        pics.execute(() -> {
+            Bitmap bm = Photos.decode(f, w, hh);
+            h.post(() -> {
+                if (job != photoJob) {
+                    if (bm != null) bm.recycle();
+                    return;
+                }
+                Bitmap old = board.photo;
+                board.photo = bm;
+                board.photoNote = bm == null ? f.getName() : null;
+                board.invalidate();
+                if (old != null && old != bm) old.recycle();
+            });
+        });
+    }
+
+    // ---------------------------------------------------------------- touch
+    @Override
+    public void swipe(int dir) {
+        board.menu = false;
+        board.page = (board.page + dir + 3) % 3;
+        nextSwap = System.currentTimeMillis() + prefs.swapMin() * 60_000L;
+        if (board.page == BoardView.PICTURES) startPhotos();
+        else releasePhoto();
+        board.invalidate();
+        tick.run();
+    }
+
+    private void releasePhoto() {
+        photoJob++;
+        nextPhoto = 0;
+        if (board.photo != null) {
+            Bitmap b = board.photo;
+            board.photo = null;
+            b.recycle();
+        }
+    }
+
+    @Override
+    public void tap(float x, float y) {
+        if (board.menu) {
+            int hit = board.menuHit(x, y);
+            if (hit == 0) {
+                board.menu = false;
+                startActivity(new Intent(this, SettingsActivity.class));
+            } else if (hit == 1) {
+                board.menu = false;
+                fetchNow();
+                if (board.page == BoardView.PICTURES) startPhotos();
+            } else if (hit == 2) {
+                finish();
+                return;
+            } else if (!board.inMenuBar(y)) {
+                board.menu = false;
+            }
+            board.invalidate();
+            return;
+        }
+        if (board.page == BoardView.PICTURES && order.size() > 1) {
+            if (x < board.W() / 3) { step(-1); return; }
+            if (x > board.W() * 2 / 3) { step(1); return; }
+        }
+        board.menu = true;
+        menuUntil = System.currentTimeMillis() + 20_000;
+        board.invalidate();
+        tick.run();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        bg.shutdownNow();
+        pics.shutdownNow();
+    }
+}
