@@ -254,39 +254,47 @@ final class BoardView extends View {
         float colL = W() - pad * 2 - gap - colR;
         float xR = pad + colL + gap;
 
-        // clock and date
+        // clock and date, on the right
         float r1 = n ? 150 : 214;
+        float xE = W() - pad;
         String time = now.format(DateTimeFormatter.ofPattern(prefs.h24() ? "HH:mm" : "h:mm", I18n.locale()));
-        float tSize = n ? 124 : 156;
-        float tw = k.text(time, pad - 4, top + tSize * 0.74f, tSize, 300, Ink.INK, -1, false, -0.03f);
-        if (!prefs.h24()) k.text(now.format(DateTimeFormatter.ofPattern("a", I18n.locale())), pad + tw + 8, top + tSize * 0.74f, n ? 24 : 30, 600, Ink.INK, -1);
+        float tSize = n ? 124 : 156, amSize = n ? 24 : 30;
+        String am = prefs.h24() ? "" : now.format(DateTimeFormatter.ofPattern("a", I18n.locale()));
+        float amW = am.isEmpty() ? 0 : k.width(am, amSize, 600) + 8;
+        float tw = k.text(time, xE + 3 - amW, top + tSize * 0.74f, tSize, 300, Ink.INK, 1, false, -0.03f);
+        if (!am.isEmpty()) k.text(am, xE - amW + 8, top + tSize * 0.74f, amSize, 600, Ink.INK, -1);
         float dy = top + tSize * 0.74f + (n ? 36 : 46);
-        k.text(dateLong(now), pad, dy, n ? 24 : 32, 700, Ink.INK, -1);
+        String date = dateLong(now);
+        k.text(date, xE, dy, n ? 24 : 32, 700, Ink.INK, 1);
         String sub = I18n.f("week_n", now.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR));
         if (prefs.hasCity()) sub = prefs.cityName() + " · " + sub;
-        k.text(sub, pad, dy + (n ? 24 : 30), n ? 15 : 18, 500, Ink.MID, -1);
+        k.text(sub, xE, dy + (n ? 24 : 30), n ? 15 : 18, 500, Ink.MID, 1);
+        float clockW = Math.max(tw + amW, Math.max(k.width(date, n ? 24 : 32, 700), k.width(sub, n ? 15 : 18, 500)));
+        float wxEnd = xE - clockW - gap;  // the weather keeps clear of the clock
 
-        // the weather now
+        // the weather now, on the left
         if (wx != null) {
             try {
                 JSONObject cur = wx.getJSONObject("current");
                 int code = cur.getInt("weather_code");
                 boolean day = cur.optInt("is_day", 1) == 1;
-                float is = n ? 118 : 170;
+                float is = n ? 140 : 200;
                 float iy = top + (r1 - is) / 2;
-                k.icon(wxIcon(code, day), xR - (n ? 6 : 8), iy, is);
-                float tx = xR + is - (n ? 6 : 8) + 4;
-                float ty = top + (n ? 66 : 96);
+                k.icon(wxIcon(code, day), pad - (n ? 8 : 10), iy, is);
+                float tx = pad + is - (n ? 8 : 10) + 4;
+                float ty = top + (n ? 70 : 100);
+                float tmax = Math.max(60, wxEnd - tx);
                 k.text(deg(cur.getDouble("temperature_2m")), tx, ty, n ? 72 : 104, 300, Ink.INK, -1, false, -0.03f);
-                k.text(k.fit(wxWords(code), n ? 18 : 24, 700, colR - (tx - xR)), tx, ty + (n ? 26 : 36), n ? 18 : 24, 700, Ink.INK, -1);
+                k.text(k.fit(wxWords(code), n ? 18 : 24, 700, tmax), tx, ty + (n ? 26 : 36), n ? 18 : 24, 700, Ink.INK, -1);
                 JSONObject d = wx.getJSONObject("daily");
                 String hl = I18n.f("hl", deg(d.getJSONArray("temperature_2m_max").getDouble(0)), deg(d.getJSONArray("temperature_2m_min").getDouble(0)));
-                String line2 = n ? hl : I18n.f("feels", deg(cur.getDouble("apparent_temperature"))) + " · " + hl;
-                k.text(k.fit(line2, n ? 14 : 17, 500, colR - (tx - xR)), tx, ty + (n ? 46 : 62), n ? 14 : 17, 500, Ink.MID, -1);
+                String line2 = I18n.f("feels", deg(cur.getDouble("apparent_temperature"))) + " · " + hl;
+                if (k.width(line2, n ? 14 : 17, 500) > tmax) line2 = hl;
+                k.text(k.fit(line2, n ? 14 : 17, 500, tmax), tx, ty + (n ? 46 : 62), n ? 14 : 17, 500, Ink.MID, -1);
             } catch (Exception ignored) {
             }
         } else {
-            k.para(prefs.hasCity() ? I18n.t("loading") : I18n.t("no_city"), xR, top + 40, colR, n ? 20 : 26, 600, Ink.MID, 3, 1.2f, false);
+            k.para(prefs.hasCity() ? I18n.t("loading") : I18n.t("no_city"), pad, top + 40, Math.max(120, wxEnd - pad), n ? 20 : 26, 600, Ink.MID, 3, 1.2f, false);
         }
 
         float y2 = top + r1 + (n ? 16 : 22);

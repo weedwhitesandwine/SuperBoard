@@ -1,4 +1,4 @@
-<p align="center"><img src="android/icon-src/icon.svg" width="120" alt="SuperBoard icon"></p>
+<p align="center"><img src="docs/hero.png" alt="SuperBoard on a Supernote Manta, with a Nomad showing a photo in front of it"></p>
 
 # SuperBoard
 
@@ -10,9 +10,9 @@ Everything comes straight over the tablet's own Wi-Fi from free public sources. 
 
 *Not made by or affiliated with Ratta / Supernote.*
 
-<p align="center"><img src="docs/today-manta.png" width="49%" alt="Today page on a Manta"> <img src="docs/briefing-manta.png" width="49%" alt="Briefing page on a Manta"></p>
-<p align="center"><img src="docs/today-nomad.png" width="49%" alt="Today page on a Nomad"> <img src="docs/settings.png" width="49%" alt="Settings"></p>
-<p align="center"><img src="docs/today-portrait.png" width="37%" alt="Today page upright, with the quote of the day"> <img src="docs/briefing-portrait.png" width="37%" alt="Briefing page upright"></p>
+<p align="center"><img src="docs/thumb-today.png" width="32%" alt="Today page"> <img src="docs/thumb-briefing.png" width="32%" alt="Briefing page"> <img src="docs/thumb-pictures.png" width="32%" alt="Pictures page"></p>
+
+**[Download the latest SuperBoard.apk](../../releases/latest)**, then follow [Install](#install) below.
 
 ## The pages
 
@@ -37,16 +37,45 @@ Swipe left or right to move between them. Tap anywhere for the menu: **Settings*
 
 ## Install
 
-The app goes on with `adb` over the USB cable. (Supernote's file manager won't install apps by tapping them.)
+SuperBoard is an Android app, not a Supernote plugin, so it isn't on InkHub. You put it on the tablet yourself ("sideloading") with a free tool called **adb**, over the USB cable. It takes about five minutes the first time. (Tapping the file in the Supernote's file manager won't install it.)
 
-1. Install adb on the computer if you don't have it: `sudo pacman -S android-tools` (Arch), `sudo apt install adb` (Debian/Ubuntu), `sudo dnf install android-tools` (Fedora) or `brew install android-platform-tools` (macOS).
-2. Download `SuperBoard.apk` from the [latest release](../../releases/latest).
-3. On the tablet, switch on **Settings → Security & Privacy → Sideloading**, then plug it into the computer. If it asks to allow USB debugging, tap **Allow**.
-4. Run `adb install SuperBoard.apk` (from the folder you downloaded it to). It says **Success**.
+**1. Get adb on your computer**
 
-SuperBoard is now with your other apps. The first time you open it, allow it to read your files (that's only for the photos), then tap the screen, choose **Settings** and search for your city.
+- **Windows**: download [SDK Platform-Tools for Windows](https://developer.android.com/tools/releases/platform-tools) from Google and unzip it, for example to `C:\platform-tools`. Open that folder, click the address bar, type `cmd` and press Enter: a command window opens there.
+- **macOS**: with [Homebrew](https://brew.sh), `brew install android-platform-tools`. Or use Google's download above for Mac, unzip it, and run the commands below from inside that folder with `./adb` instead of `adb`.
+- **Linux**: `sudo apt install adb` (Debian/Ubuntu), `sudo dnf install android-tools` (Fedora) or `sudo pacman -S android-tools` (Arch).
 
-To remove it: `adb uninstall io.github.weedwhitesandwine.superboard`, or uninstall it from the tablet's app list.
+**2. Download the app**
+
+Get `SuperBoard.apk` from the [latest release](../../releases/latest). Put it in the same folder as adb (Windows, or Google's Mac download), or anywhere you like if adb was installed with a package manager.
+
+**3. Let the tablet accept it**
+
+On the Supernote: **Settings → Security & Privacy → Sideloading**, switch it on. Plug the tablet into the computer with its USB cable. If the tablet asks whether to allow USB debugging from this computer, tap **Allow**.
+
+**4. Install**
+
+In the command window (Terminal on macOS and Linux), in the folder with the APK, type:
+
+```
+adb devices
+```
+
+You should see one line with your tablet's serial number and the word `device`. (If it says `unauthorized`, look at the tablet and tap Allow.) Then:
+
+```
+adb install SuperBoard.apk
+```
+
+It answers **Success**. You can unplug the tablet.
+
+**5. First start**
+
+SuperBoard is now with your other apps on the Supernote. Open it, allow it to read your files (that's only for the photos), then tap the screen, choose **Settings** and search for your city.
+
+**Updating** to a newer version: download the new `SuperBoard.apk` and run `adb install -r SuperBoard.apk`. Your settings are kept.
+
+**Removing it**: uninstall it from the tablet's app list, or run `adb uninstall io.github.weedwhitesandwine.superboard`.
 
 ## Your photos
 
@@ -89,6 +118,11 @@ cd android
 That makes `android/build/SuperBoard.apk`, signed with a throwaway key it creates. Set `SUPERBOARD_KEYSTORE` and `SUPERBOARD_KS_PASS` to sign with your own.
 
 The weather icons are drawn by `android/icon-src/make_icons.py` (needs `rsvg-convert`).
+
+## More screens
+
+<p align="center"><img src="docs/today-nomad.png" width="49%" alt="Today page on a Nomad"> <img src="docs/settings.png" width="49%" alt="Settings"></p>
+<p align="center"><img src="docs/briefing-portrait.png" width="37%" alt="Briefing page upright"></p>
 
 ## Tested on
 
