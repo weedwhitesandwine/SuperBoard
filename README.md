@@ -30,7 +30,7 @@ Swipe left or right to move between them. Tap anywhere for the menu: **Settings*
 - **Units and clock**: °C or °F, 24-hour or 12-hour.
 - **Team or quote**: the black card on the Today page shows either **your team**'s next match and last result (football leagues in Europe, the Americas, Japan and China, plus the NFL, NBA, MLB and NHL), or a **quote of the day**: one new quote each day, in English.
 - **Markets**: about 60 to choose from: stock indices across the world, government bonds, currencies, commodities and crypto.
-- **Headlines**: about 50 sources, grouped by region and language. Tick any mix; their stories take turns.
+- **Headlines**: 50 sources, grouped by region and language ([full list](#where-the-information-comes-from)). Tick any mix; their stories take turns.
 - **What's on screen**: Today only, Briefing only, Today and Briefing taking turns (every 1, 5 or 15 minutes, or every hour), or Pictures only. Swiping by hand always works.
 - **Update every** 1, 5, 15 or 30 minutes, 1 hour or 6 hours.
 - **Each photo shows for** 30 seconds, 1, 5 or 15 minutes, or 1 hour. Or show **one photo only**, chosen from a grid.
@@ -95,29 +95,36 @@ While SuperBoard is open it keeps the screen awake, like a wall clock would. On 
 
 ## Where the information comes from
 
+Everything is fetched by the tablet itself, straight from these public sources. None of them needs a key or an account, and nothing is sent to them beyond the request itself (your weather city's position for the weather, the markets and team you chose).
+
 | What | Source |
 |---|---|
-| Weather and city search | [Open-Meteo](https://open-meteo.com) |
-| Public holidays | [Nager.Date](https://date.nager.at) |
-| Markets | Yahoo Finance's public chart data |
-| Your team | ESPN's public scores data |
+| Weather now, the next 24 hours and the week | [Open-Meteo](https://open-meteo.com) forecast API |
+| City search (for the weather and time zone) | [Open-Meteo](https://open-meteo.com) geocoding API |
+| Public holidays (of the weather city's country) | [Nager.Date](https://date.nager.at) |
+| Markets: indices, bonds, currencies, commodities, crypto | Yahoo Finance's public chart data (`query1/query2.finance.yahoo.com`) |
+| Your team's next match, last result and badge | ESPN's public scores data (`site.api.espn.com`) |
 | Quote of the day | [ZenQuotes](https://zenquotes.io) ("Inspirational quotes provided by ZenQuotes API"), with [FavQs](https://favqs.com) as a backup |
-| Headlines | Each newspaper's or broadcaster's own RSS feed (CNN's text-only site, as CNN no longer offers feeds) |
+| Headlines | The newspapers' and broadcasters' own RSS feeds, listed below |
+| Weather icons, fonts, layout | Made or bundled in the app; nothing fetched |
 
-None of these need a key or an account. The market and sports data are unofficial: if Yahoo or ESPN change them, those parts stop updating until SuperBoard is updated. Everything else keeps working, and each part keeps showing its last good copy if a fetch fails.
+**Headline sources** (50; you tick the ones you want in Settings, and their stories take turns). Each link is the exact feed SuperBoard reads. CNN no longer offers feeds, so its headlines come from its text-only site.
 
-## Build it yourself
+| Group | Sources |
+|---|---|
+| World | [BBC World](https://feeds.bbci.co.uk/news/world/rss.xml), [Al Jazeera](https://www.aljazeera.com/xml/rss/all.xml), [DW](https://rss.dw.com/rdf/rss-en-all), [France 24](https://www.france24.com/en/rss) |
+| North America | [CNN](https://lite.cnn.com), [Fox News](https://moxie.foxnews.com/google-publisher/latest.xml), [New York Times](https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml), [Wall Street Journal](https://feeds.content.dowjones.io/public/rss/RSSWorldNews), [Washington Post](https://feeds.washingtonpost.com/rss/world), [NPR](https://feeds.npr.org/1001/rss.xml), [CBS News](https://www.cbsnews.com/latest/rss/main), [ABC News](https://abcnews.go.com/abcnews/topstories), [NBC News](https://feeds.nbcnews.com/nbcnews/public/news), [CNBC](https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114), [CBC](https://www.cbc.ca/webfeed/rss/rss-topstories) |
+| UK and Ireland | [BBC News](https://feeds.bbci.co.uk/news/rss.xml), [Sky News](https://feeds.skynews.com/feeds/rss/home.xml), [The Guardian](https://www.theguardian.com/world/rss), [The Independent](https://www.independent.co.uk/news/rss), [RTÉ News](https://www.rte.ie/feeds/rss/?index=/news/), [The Irish Times](https://www.irishtimes.com/arc/outboundfeeds/feed-irish-news/) |
+| Europe (English) | [Euronews](https://www.euronews.com/rss), [Politico Europe](https://www.politico.eu/feed/), [Le Monde in English](https://www.lemonde.fr/en/rss/une.xml) |
+| Spanish | [El País](https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada), [El Mundo](https://www.elmundo.es/rss/portada.xml), [BBC Mundo](https://feeds.bbci.co.uk/mundo/rss.xml) |
+| French | [Le Monde](https://www.lemonde.fr/rss/une.xml), [franceinfo](https://www.francetvinfo.fr/titres.rss), [Le Figaro](https://www.lefigaro.fr/rss/figaro_actualites.xml) |
+| German | [tagesschau](https://www.tagesschau.de/xml/rss2/), [Der Spiegel](https://www.spiegel.de/schlagzeilen/index.rss), [FAZ](https://www.faz.net/rss/aktuell/) |
+| Italian | [la Repubblica](https://www.repubblica.it/rss/homepage/rss2.0.xml), [ANSA](https://www.ansa.it/sito/ansait_rss.xml) |
+| Chinese | [BBC 中文 (简体)](https://feeds.bbci.co.uk/zhongwen/simp/rss.xml), [BBC 中文 (繁體)](https://feeds.bbci.co.uk/zhongwen/trad/rss.xml), [纽约时报中文网](https://cn.nytimes.com/rss/), [DW 中文](https://rss.dw.com/rdf/rss-chi-all), [RFI 中文](https://www.rfi.fr/cn/rss), [香港電台 本地](https://rthk9.rthk.hk/rthk/news/rss/c_expressnews_clocal.xml), [香港電台 國際](https://rthk9.rthk.hk/rthk/news/rss/c_expressnews_cinternational.xml), [South China Morning Post](https://www.scmp.com/rss/91/feed), [Global Times](https://www.globaltimes.cn/rss/outbrain.xml) |
+| Japan | [NHK ニュース](https://www.nhk.or.jp/rss/news/cat0.xml), [Yahoo!ニュース](https://news.yahoo.co.jp/rss/topics/top-picks.xml), [朝日新聞](https://www.asahi.com/rss/asahi/newsheadlines.rdf), [The Japan Times](https://www.japantimes.co.jp/feed/), [Nikkei Asia](https://asia.nikkei.com/rss/feed/nar) |
+| Asia-Pacific | [ABC News (Australia)](https://www.abc.net.au/news/feed/51120/rss.xml) |
 
-You need a JDK (17 or newer) and the Android SDK with build-tools 35.0.0 and platform android-35. No Gradle.
-
-```
-cd android
-./build.sh
-```
-
-That makes `android/build/SuperBoard.apk`, signed with a throwaway key it creates. Set `SUPERBOARD_KEYSTORE` and `SUPERBOARD_KS_PASS` to sign with your own.
-
-The weather icons are drawn by `android/icon-src/make_icons.py` (needs `rsvg-convert`).
+The market and sports data are unofficial: if Yahoo or ESPN change them, those parts stop updating until SuperBoard is updated. A news feed can also move or close. Everything else keeps working, and each part keeps showing its last good copy if a fetch fails.
 
 ## More screens
 
