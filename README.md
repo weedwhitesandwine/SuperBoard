@@ -79,7 +79,7 @@ SuperBoard is now with your other apps on the Supernote. Open it, allow it to re
 
 ## Your photos
 
-Put them in **Document › SuperBoard › Pictures** on the tablet (the app makes the folder the first time it opens). Subfolders are fine. JPEG, PNG, WebP, GIF and BMP all work; they're shown in shades of grey, in a shuffled order.
+Put them in **MyStyle › Plugins › SuperBoard › Pictures** on the tablet, beside the folders of any Supernote plugins you have (the app makes the folder the first time it opens; photos from the old Document › SuperBoard folder of version 1.0.1 and earlier are moved there for you). Subfolders are fine. JPEG, PNG, WebP, GIF and BMP all work; they're shown in shades of grey, in a shuffled order.
 
 If you sync with Supernote Cloud or a Private Cloud, the folder syncs like any other, so you can drop photos into it from your computer.
 

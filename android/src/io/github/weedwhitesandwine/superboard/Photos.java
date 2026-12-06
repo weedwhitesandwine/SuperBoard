@@ -11,11 +11,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** The photos in Document › SuperBoard › Pictures. */
+/** The photos in MyStyle › Plugins › SuperBoard › Pictures, beside the Supernote plugins' own folders. */
 final class Photos {
     private Photos() {}
 
     static File dir() {
+        return new File(Environment.getExternalStorageDirectory(), "MyStyle/Plugins/SuperBoard/Pictures");
+    }
+
+    /** Where 1.0.0 and 1.0.1 kept them. */
+    static File oldDir() {
         return new File(Environment.getExternalStorageDirectory(), "Document/SuperBoard/Pictures");
     }
 
@@ -23,7 +28,30 @@ final class Photos {
         try {
             File d = dir();
             if (!d.isDirectory()) d.mkdirs();
+            File old = oldDir();
+            if (old.isDirectory()) {
+                moveInto(old, d);
+                // only empty folders are taken away; anything that couldn't move stays where it was
+                old.delete();
+                old.getParentFile().delete();
+            }
         } catch (Exception ignored) {
+        }
+    }
+
+    /** Moves everything in from into to, keeping subfolders; never overwrites a file already there. */
+    private static void moveInto(File from, File to) {
+        File[] fs = from.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            File t = new File(to, f.getName());
+            if (f.isDirectory()) {
+                if (!t.isDirectory()) t.mkdirs();
+                moveInto(f, t);
+                f.delete();
+            } else if (!t.exists()) {
+                f.renameTo(t);
+            }
         }
     }
 

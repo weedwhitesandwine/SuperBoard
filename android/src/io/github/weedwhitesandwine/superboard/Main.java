@@ -48,14 +48,21 @@ public class Main extends Activity implements BoardView.Host {
         if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             asking = true;
             requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
-        } else Photos.ensureDir();
+        } else photoDir();
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         asking = false;
-        Photos.ensureDir();
+        photoDir();
         if (board.page == BoardView.PICTURES) startPhotos();
+    }
+
+    /** Makes the photo folder, bringing photos over from the old one; a chosen photo follows its file. */
+    private void photoDir() {
+        Photos.ensureDir();
+        String one = prefs.onePhoto(), old = Photos.oldDir().getPath();
+        if (one.startsWith(old + "/")) prefs.onePhoto(Photos.dir().getPath() + one.substring(old.length()));
     }
 
     @Override
