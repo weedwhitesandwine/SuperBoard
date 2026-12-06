@@ -428,7 +428,8 @@ public class SettingsActivity extends Activity {
             c2.addView(pb);
         }
         c2.addView(markRow(I18n.t("clock_tag"), prefs.clockTag(), false, 16, () -> { prefs.clockTag(!prefs.clockTag()); main(); }));
-        c2.addView(note(I18n.t("photos_note")));
+        c2.addView(note(I18n.t("photos_from")));
+        c2.addView(box(Photos.pretty(Photos.source(prefs)), () -> { browse = null; folders(); }));
 
         // column 3: headline sources
         c3.addView(h2(I18n.t("news")));
@@ -512,7 +513,7 @@ public class SettingsActivity extends Activity {
                 if (my != job) return;
                 results.removeAllViews();
                 if (res == null || res.length() == 0) {
-                    results.addView(note(res == null ? I18n.f("offline", "—") : I18n.t("no_results")));
+                    results.addView(note(res == null ? I18n.t("no_connection") : I18n.t("no_results")));
                     return;
                 }
                 for (int i = 0; i < res.length(); i++) {
@@ -533,6 +534,65 @@ public class SettingsActivity extends Activity {
     }
 
     // ---------------------------------------------------------------- sub-pages
+    // ---------------------------------------------------------------- where photos come from
+    private File browse;   // the folder being looked at; null = the list of storage places
+
+    private void folders() {
+        int my = ++job;
+        LinearLayout root = page(I18n.t("photos_from"), I18n.t("back"), this::main);
+        LinearLayout body = column();
+        body.setPadding(0, u(14), 0, 0);
+        File cur = Photos.source(prefs);
+        body.addView(note(I18n.f("now_from", Photos.pretty(cur))));
+        if (!cur.equals(Photos.dir())) {
+            View own = box(I18n.t("own_folder"), () -> useFolder(Photos.dir()));
+            ((LinearLayout.LayoutParams) own.getLayoutParams()).topMargin = u(10);
+            body.addView(own);
+        }
+        if (browse == null) {
+            body.addView(h2(I18n.t("choose_folder")));
+            for (String[] r : Photos.roots()) body.addView(box(r[1], () -> { browse = new File(r[0]); folders(); }));
+        } else {
+            View head = h2("");
+            TextView ht = (TextView) ((LinearLayout) head).getChildAt(1);
+            ht.setText(Photos.pretty(browse));   // folder names keep their own capitals
+            ht.setLetterSpacing(0);
+            ht.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(18));
+            body.addView(head);
+            TextView count = note(I18n.t("counting"));
+            body.addView(count);
+            Flow acts = flow(pill(I18n.t("use_folder"), true, () -> useFolder(browse)), pill(I18n.t("up"), false, () -> {
+                boolean isRoot = false;
+                for (String[] r : Photos.roots()) if (r[0].equals(browse.getPath())) isRoot = true;
+                browse = isRoot ? null : browse.getParentFile();
+                folders();
+            }));
+            acts.setPadding(0, u(10), 0, u(14));
+            body.addView(acts);
+            File[] subs = browse.listFiles(File::isDirectory);
+            if (subs != null) {
+                java.util.Arrays.sort(subs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+                for (File d : subs) {
+                    if (d.getName().startsWith(".") || d.getName().equals("Android")) continue;
+                    body.addView(box(d.getName(), () -> { browse = d; folders(); }));
+                }
+            }
+            File here = browse;
+            bg.execute(() -> {
+                int n = Photos.list(here, () -> my != job).size();
+                h.post(() -> { if (my == job) count.setText(I18n.f("n_pics", n)); });
+            });
+        }
+        show(root, scroll(body), "folders:" + (browse == null ? "" : browse.getPath()));
+    }
+
+    private void useFolder(File f) {
+        prefs.photoDir(f.equals(Photos.dir()) ? "" : f.getPath());
+        prefs.onePhoto("");
+        browse = null;
+        main();
+    }
+
     private LinearLayout grid(int cols, List<View> items) {
         LinearLayout g = column();
         LinearLayout row = null;
@@ -630,7 +690,7 @@ public class SettingsActivity extends Activity {
                 if (my != job) return;
                 body.removeAllViews();
                 if (teams == null || teams.length() == 0) {
-                    body.addView(note(teams == null ? I18n.f("offline", "—") : I18n.t("no_results")));
+                    body.addView(note(teams == null ? I18n.t("no_connection") : I18n.t("no_results")));
                     return;
                 }
                 List<JSONObject> l = new ArrayList<>();
@@ -694,13 +754,25 @@ public class SettingsActivity extends Activity {
         LinearLayout root = page(I18n.t("pick_photo"), I18n.t("back"), this::main);
         LinearLayout body = column();
         body.setPadding(0, u(14), 0, 0);
-        List<File> all = Photos.list();
+        TextView wait = note(I18n.t("counting"));
+        body.addView(wait);
+        show(root, scroll(body), "photos");
+        File src = Photos.source(prefs);
+        bg.execute(() -> {   // an SD card can hold thousands: look through it off the screen's thread
+            List<File> found = Photos.list(src, () -> my != job);
+            h.post(() -> { if (my == job) photoGrid(body, wait, src, found, my); });
+        });
+    }
+
+    private void photoGrid(LinearLayout body, TextView wait, File src, List<File> all, int my) {
         if (all.isEmpty()) {
-            body.addView(note(I18n.t("no_photos")));
-            show(root, scroll(body), "photos");
+            wait.setText(src.equals(Photos.dir()) ? I18n.t("no_photos") : I18n.f("no_photos_in", Photos.pretty(src)));
             return;
         }
-        if (all.size() > 120) all = all.subList(0, 120);
+        if (all.size() > 120) {
+            wait.setText(I18n.f("first_n", 120, all.size()));
+            all = all.subList(0, 120);
+        } else body.removeView(wait);
         int ncols = portrait() ? (nomad ? 2 : 3) : (nomad ? 3 : 4);
         List<View> cells = new ArrayList<>();
         List<ImageView> imgs = new ArrayList<>();
@@ -731,15 +803,22 @@ public class SettingsActivity extends Activity {
             imgs.add(iv);
         }
         body.addView(grid(ncols, cells));
-        show(root, scroll(body), "photos");
         List<File> list = all;
         int tw = u(cw), th = u(cw * 0.75f);
         bg.execute(() -> {
             for (int i = 0; i < list.size(); i++) {
                 if (my != job) return;
-                Bitmap b = Photos.decode(list.get(i), tw, th);
+                // half-size pixels and a fit inside the cell keep 120 thumbnails well within memory
+                Bitmap b = Photos.decode(list.get(i), tw, th, Bitmap.Config.RGB_565);
                 if (b == null) continue;
-                Bitmap small = Bitmap.createScaledBitmap(b, Math.max(1, b.getWidth() * th / Math.max(1, b.getHeight())), th, true);
+                Bitmap small;
+                try {
+                    float k = Math.min(1f, Math.min(tw / (float) b.getWidth(), th / (float) b.getHeight()));
+                    small = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+                } catch (OutOfMemoryError e) {
+                    b.recycle();
+                    return;
+                }
                 if (small != b) b.recycle();
                 ImageView iv = imgs.get(i);
                 h.post(() -> { if (my == job) iv.setImageBitmap(small); });

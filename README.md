@@ -34,6 +34,7 @@ Swipe left or right to move between them. Tap anywhere for the menu: **Settings*
 - **What's on screen**: Today only, Briefing only, Today and Briefing taking turns (every 1, 5 or 15 minutes, or every hour), or Pictures only. Swiping by hand always works.
 - **Update every** 1, 5, 15 or 30 minutes, 1 hour or 6 hours.
 - **Each photo shows for** 30 seconds, 1, 5 or 15 minutes, or 1 hour. Or show **one photo only**, chosen from a grid.
+- **Photos come from**: SuperBoard's own folder, or any folder you choose on the tablet or an SD card.
 
 ## Install
 
@@ -79,9 +80,15 @@ SuperBoard is now with your other apps on the Supernote. Open it, allow it to re
 
 ## Your photos
 
-Put them in **MyStyle › Plugins › SuperBoard › Pictures** on the tablet, beside the folders of any Supernote plugins you have (the app makes the folder the first time it opens; photos from the old Document › SuperBoard folder of version 1.0.1 and earlier are moved there for you). Subfolders are fine. JPEG, PNG, WebP, GIF and BMP all work; they're shown in shades of grey, in a shuffled order.
+Put them in **MyStyle › Plugins › SuperBoard › Pictures** on the tablet, beside the folders of any Supernote plugins you have (the app makes the folder the first time it opens; photos from the old Document › SuperBoard folder of version 1.0.1 and earlier are moved there for you). If you sync with Supernote Cloud or a Private Cloud, the folder syncs like any other, so you can drop photos into it from your computer.
 
-If you sync with Supernote Cloud or a Private Cloud, the folder syncs like any other, so you can drop photos into it from your computer.
+**Or use a folder you already have**, such as a memory card full of pictures: in Settings, under **Photos come from**, tap the folder, choose **Tablet** or **SD card**, step into the folder you want (it tells you how many pictures it holds) and tap **Use this folder**. SuperBoard only reads from it; it never adds, moves or deletes anything there. If the card is taken out, the Pictures page says so until it's back.
+
+Subfolders are included (up to four levels down). JPEG, PNG, WebP, GIF and BMP all work; they're shown in shades of grey, in a shuffled order.
+
+## What it keeps on the tablet
+
+Apart from the photo folder, SuperBoard creates no folders. Its settings and the latest weather, headlines, markets, quote and holidays live in the app's own private storage, which you don't see in the file manager. Each is a single file that's replaced at every update, and after each update SuperBoard clears out anything no longer needed (an old team's badge, holidays of a city you've moved away from, past years), so nothing builds up over time. Uninstalling the app removes all of it.
 
 ## When you leave it
 

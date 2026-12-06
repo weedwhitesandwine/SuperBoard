@@ -31,7 +31,7 @@ public class Main extends Activity implements BoardView.Host {
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final ExecutorService pics = Executors.newSingleThreadExecutor();
 
-    private boolean fetching, resumed, toSettings, asking;
+    private boolean fetching, again, resumed, toSettings, asking;
     private long nextFetch, nextSwap, nextPhoto, menuUntil, lastMinute;
     private List<File> order = new ArrayList<>();
     private int idx;
@@ -183,7 +183,10 @@ public class Main extends Activity implements BoardView.Host {
     }
 
     private void fetchNow() {
-        if (fetching) return;
+        if (fetching) {   // settings changed during an update: fetch again as soon as this one ends
+            again = true;
+            return;
+        }
         fetching = true;
         bg.execute(() -> {
             boolean ok = fetch.all();
@@ -196,14 +199,29 @@ public class Main extends Activity implements BoardView.Host {
                 long wait = prefs.updateMin() * 60_000L;
                 nextFetch = System.currentTimeMillis() + (ok ? wait : Math.min(wait, 5 * 60_000L));
                 board.reload();
+                if (again) {
+                    again = false;
+                    fetchNow();
+                }
                 tick.run();
             });
         });
     }
 
     // ---------------------------------------------------------------- photos
+    private int scanJob;
+
+    /** Looks through the photo folder off the screen's thread (an SD card can hold thousands), then starts the show. */
     private void startPhotos() {
-        List<File> all = Photos.list();
+        File src = Photos.source(prefs);
+        int my = ++scanJob;
+        pics.execute(() -> {
+            List<File> all = Photos.list(src, () -> my != scanJob);
+            h.post(() -> { if (my == scanJob && board.page == BoardView.PICTURES) usePhotos(src, all); });
+        });
+    }
+
+    private void usePhotos(File src, List<File> all) {
         order = new ArrayList<>();
         if (prefs.photoSec() == 0) {
             File one = null;
@@ -216,7 +234,7 @@ public class Main extends Activity implements BoardView.Host {
         idx = 0;
         if (order.isEmpty()) {
             board.photo = null;
-            board.photoNote = I18n.t("no_photos");
+            board.photoNote = src.equals(Photos.dir()) ? I18n.t("no_photos") : I18n.f("no_photos_in", Photos.pretty(src));
             nextPhoto = 0;
             board.invalidate();
             return;
@@ -241,7 +259,9 @@ public class Main extends Activity implements BoardView.Host {
         File f = order.get(idx);
         int job = ++photoJob;
         nextPhoto = prefs.photoSec() > 0 ? System.currentTimeMillis() + prefs.photoSec() * 1000L : 0;
-        int w = Math.max(board.getWidth(), 1920), hh = Math.max(board.getHeight(), 1404);
+        // before the first layout the board has no size yet, so fall back on the screen's
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int w = board.getWidth() > 0 ? board.getWidth() : dm.widthPixels, hh = board.getHeight() > 0 ? board.getHeight() : dm.heightPixels;
         pics.execute(() -> {
             Bitmap bm = Photos.decode(f, w, hh);
             h.post(() -> {
@@ -271,6 +291,7 @@ public class Main extends Activity implements BoardView.Host {
     }
 
     private void releasePhoto() {
+        scanJob++;
         photoJob++;
         nextPhoto = 0;
         if (board.photo != null) {

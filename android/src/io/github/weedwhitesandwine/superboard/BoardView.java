@@ -105,6 +105,7 @@ final class BoardView extends View {
     }
 
     void reload() {
+        hols = null;
         wx = fetch.readObj("weather.json");
         mk = fetch.readObj("markets.json");
         news = fetch.readObj("news.json");
@@ -235,6 +236,37 @@ final class BoardView extends View {
         if (menu) drawMenu();
     }
 
+    /** The calendar and the year grid start their weeks on the same day: the weather city's country's, else the language's. */
+    private Locale weekLocale() {
+        return new Locale(I18n.locale().getLanguage(), prefs.cityCountry().isEmpty() ? I18n.locale().getCountry() : prefs.cityCountry());
+    }
+
+    private List<String[]> hols;
+    private String holsDay = "";
+
+    /** The coming public holidays, read from disk once a day (or after a reload) rather than on every draw. */
+    private List<String[]> holidays() {
+        String day = LocalDate.now(zone()).toString();
+        if (hols == null || !day.equals(holsDay)) {
+            hols = fetch.upcomingHolidays(zone());
+            holsDay = day;
+        }
+        return hols;
+    }
+
+    /** Where today is in the daily forecast: after midnight the data can still start with yesterday. */
+    private static int d0(JSONObject d) {
+        try {
+            JSONArray t = d.getJSONArray("time");
+            long nowS = System.currentTimeMillis() / 1000;
+            int i = 0;
+            while (i < t.length() - 1 && t.getLong(i + 1) <= nowS) i++;
+            return i;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     private String statusLine() {
         String s;
         if (lastOk == 0) s = I18n.t("loading");
@@ -287,7 +319,8 @@ final class BoardView extends View {
                 k.text(deg(cur.getDouble("temperature_2m")), tx, ty, n ? 72 : 104, 300, Ink.INK, -1, false, -0.03f);
                 k.text(k.fit(wxWords(code), n ? 18 : 24, 700, tmax), tx, ty + (n ? 26 : 36), n ? 18 : 24, 700, Ink.INK, -1);
                 JSONObject d = wx.getJSONObject("daily");
-                String hl = I18n.f("hl", deg(d.getJSONArray("temperature_2m_max").getDouble(0)), deg(d.getJSONArray("temperature_2m_min").getDouble(0)));
+                int di = d0(d);
+                String hl = I18n.f("hl", deg(d.getJSONArray("temperature_2m_max").getDouble(di)), deg(d.getJSONArray("temperature_2m_min").getDouble(di)));
                 String line2 = I18n.f("feels", deg(cur.getDouble("apparent_temperature"))) + " · " + hl;
                 if (k.width(line2, n ? 14 : 17, 500) > tmax) line2 = hl;
                 k.text(k.fit(line2, n ? 14 : 17, 500, tmax), tx, ty + (n ? 46 : 62), n ? 14 : 17, 500, Ink.MID, -1);
@@ -354,10 +387,11 @@ final class BoardView extends View {
             NumberFormat nf = NumberFormat.getIntegerInstance(I18n.locale());
             t[0] = new String[]{"humidity", I18n.t("humidity"), cur.getInt("relative_humidity_2m") + "%", ""};
             t[1] = new String[]{"wind", I18n.t("wind"), String.valueOf(Math.round(cur.getDouble("wind_speed_10m"))), f ? "mph" : "km/h"};
-            double uv = d.getJSONArray("uv_index_max").optDouble(0, 0);
+            int di = d0(d);
+            double uv = d.getJSONArray("uv_index_max").optDouble(di, 0);
             t[2] = new String[]{"uv", I18n.t("uv_index"), String.valueOf(Math.round(uv)), uvWord(uv)};
-            t[3] = new String[]{"sunrise", I18n.t("sunrise"), hm(d.getJSONArray("sunrise").getLong(0) * 1000), ""};
-            t[4] = new String[]{"sunset", I18n.t("sunset"), hm(d.getJSONArray("sunset").getLong(0) * 1000), ""};
+            t[3] = new String[]{"sunrise", I18n.t("sunrise"), hm(d.getJSONArray("sunrise").getLong(di) * 1000), ""};
+            t[4] = new String[]{"sunset", I18n.t("sunset"), hm(d.getJSONArray("sunset").getLong(di) * 1000), ""};
             t[5] = new String[]{"pressure", I18n.t("pressure"), nf.format(Math.round(cur.getDouble("surface_pressure"))), n ? "" : "hPa"};
         } catch (Exception e) {
             for (int i = 0; i < 6; i++) t[i] = null;
@@ -380,7 +414,7 @@ final class BoardView extends View {
     private void calendar(float x, float y, float w, float h, boolean n, ZonedDateTime now) {
         k.frame(x, y, w, h, n ? 14 : 18, 2, Ink.INK);
         LocalDate today = now.toLocalDate();
-        Locale loc = new Locale(I18n.locale().getLanguage(), prefs.cityCountry().isEmpty() ? I18n.locale().getCountry() : prefs.cityCountry());
+        Locale loc = weekLocale();
         DayOfWeek first = WeekFields.of(loc).getFirstDayOfWeek();
         float px = n ? 12 : 16;
         String month = today.getMonth().getDisplayName(I18n.cjk() ? TextStyle.SHORT : TextStyle.FULL_STANDALONE, I18n.locale());
@@ -395,7 +429,7 @@ final class BoardView extends View {
             k.text(l, x + px + cw * i + cw / 2, hy, n ? 11 : 13, 700, Ink.MID, 0);
         }
         Set<LocalDate> hol = new HashSet<>();
-        for (String[] hd : fetch.upcomingHolidays(zone())) hol.add(LocalDate.parse(hd[0]));
+        for (String[] hd : holidays()) hol.add(LocalDate.parse(hd[0]));
         LocalDate d1 = today.withDayOfMonth(1);
         int off = (d1.getDayOfWeek().getValue() - first.getValue() + 7) % 7;
         int days = today.lengthOfMonth();
@@ -490,7 +524,7 @@ final class BoardView extends View {
         k.text(" " + I18n.t("to_go"), x + px + a + b + (n ? 12 : 22) + c2, by, n ? 12 : 15, 500, Ink.MID, -1);
         if (!n) {
             // one dot per day, a column per week
-            Locale loc = new Locale(I18n.locale().getLanguage(), prefs.cityCountry());
+            Locale loc = weekLocale();
             DayOfWeek first = WeekFields.of(loc).getFirstDayOfWeek();
             LocalDate jan1 = today.withDayOfYear(1);
             int off = (jan1.getDayOfWeek().getValue() - first.getValue() + 7) % 7;
@@ -503,7 +537,7 @@ final class BoardView extends View {
                 if (dday <= doy) k.rect(dx, dyy, cell, cell, 1.5f, Ink.INK);
                 else k.frame(dx, dyy, cell, cell, 1.5f, 1, 0xFF9A9A9A);
             }
-            List<String[]> hol = fetch.upcomingHolidays(zone());
+            List<String[]> hol = holidays();
             if (!hol.isEmpty()) {
                 String[] hd = hol.get(0);
                 LocalDate d = LocalDate.parse(hd[0]);
@@ -523,7 +557,7 @@ final class BoardView extends View {
                 else if (m + 1 == cm) k.rect(mx, my, mw * today.getDayOfMonth() / today.lengthOfMonth(), 18, 3, Ink.INK);
                 k.text(nm, mx + mw / 2, my + 31, 10, 600, Ink.INK, 0);
             }
-            List<String[]> hol = fetch.upcomingHolidays(zone());
+            List<String[]> hol = holidays();
             if (!hol.isEmpty()) {
                 String[] hd = hol.get(0);
                 LocalDate d = LocalDate.parse(hd[0]);
@@ -540,21 +574,23 @@ final class BoardView extends View {
             JSONObject d = wx.getJSONObject("daily");
             JSONArray t = d.getJSONArray("time"), c = d.getJSONArray("weather_code"), hi = d.getJSONArray("temperature_2m_max"), lo = d.getJSONArray("temperature_2m_min"), p = d.getJSONArray("precipitation_probability_max");
             ZoneId cz = ZoneId.of(wx.optString("timezone", "UTC"));
-            for (int i = 0; i < Math.min(7, t.length()); i++) {
+            int d0 = d0(d);
+            for (int i = 0; i < Math.min(7, t.length() - d0); i++) {
+                int j = d0 + i;
                 float cx = x + i * (cw + g);
                 k.rect(cx, y, cw, h, n ? 12 : 14, Ink.TILE);
-                String day = i == 0 ? I18n.t("today") : Instant.ofEpochSecond(t.getLong(i)).atZone(cz).format(DateTimeFormatter.ofPattern("EEE", I18n.locale()));
+                String day = i == 0 ? I18n.t("today") : Instant.ofEpochSecond(t.getLong(j)).atZone(cz).format(DateTimeFormatter.ofPattern("EEE", I18n.locale()));
                 float is = Math.max(n ? 38 : 50, Math.min(n ? 60 : 80, h * 0.28f));
                 float block = (n ? 15 : 18) + is + (n ? 18 : 22) + (n ? 0 : 18);
                 float ty = y + (h - block) / 2 + (n ? 12 : 15);
                 k.text(k.fit(day, n ? 13 : 15, 700, cw - 6), cx + cw / 2, ty, n ? 13 : 15, 700, Ink.INK, 0);
-                k.icon(wxIcon(c.getInt(i), true), cx + (cw - is) / 2, ty + 4, is);
-                String hl = deg(hi.getDouble(i)), lw = " " + deg(lo.getDouble(i));
+                k.icon(wxIcon(c.getInt(j), true), cx + (cw - is) / 2, ty + 4, is);
+                String hl = deg(hi.getDouble(j)), lw = " " + deg(lo.getDouble(j));
                 float ww = k.width(hl, n ? 14 : 16, 700) + k.width(lw, n ? 14 : 16, 500);
                 float ly = ty + 4 + is + (n ? 16 : 19);
                 float a = k.text(hl, cx + (cw - ww) / 2, ly, n ? 14 : 16, 700, Ink.INK, -1);
                 k.text(lw, cx + (cw - ww) / 2 + a, ly, n ? 14 : 16, 500, Ink.MID, -1);
-                if (!n) k.text(I18n.f("rain_pct", p.optInt(i)), cx + cw / 2, ly + 19, 13, 500, Ink.MID, 0);
+                if (!n) k.text(I18n.f("rain_pct", p.optInt(j)), cx + cw / 2, ly + 19, 13, 500, Ink.MID, 0);
             }
         } catch (Exception ignored) {
         }
@@ -604,7 +640,7 @@ final class BoardView extends View {
         float tw = w - px * 2 - (logo != null && logoS > 0 ? logoS + 10 : 0);
         float yy = y + (n ? 22 : 30);
         String name = prefs.teamShort().isEmpty() ? prefs.teamName() : prefs.teamShort();
-        k.text(k.fit((name + " · " + I18n.t("next_match")).toUpperCase(I18n.locale()), n ? 11 : 13, 700, tw), x + px, yy, n ? 11 : 13, 700, Color.WHITE, -1, false, 0.12f);
+        k.text(k.fit((nx == null ? name : name + " · " + I18n.t("next_match")).toUpperCase(I18n.locale()), n ? 11 : 13, 700, tw), x + px, yy, n ? 11 : 13, 700, Color.WHITE, -1, false, 0.12f);
         if (nx != null) {
             yy += n ? 26 : 36;
             String opp = nx.optString("opp");
@@ -634,7 +670,7 @@ final class BoardView extends View {
 
     private void holidayCard(float x, float y, float w, float h) {
         k.rect(x, y, w, h, 18, Ink.TILE);
-        List<String[]> hol = fetch.upcomingHolidays(zone());
+        List<String[]> hol = holidays();
         k.text(I18n.t("next_holiday").toUpperCase(I18n.locale()), x + 20, y + 32, 13, 700, Ink.INK, -1, false, 0.12f);
         if (hol.isEmpty()) return;
         LocalDate d = LocalDate.parse(hol.get(0)[0]);
@@ -692,7 +728,7 @@ final class BoardView extends View {
     private void newsColumn(float x, float y, float w, float h, boolean n) {
         JSONArray items = news == null ? null : news.optJSONArray("items");
         if (items == null || items.length() == 0) {
-            k.text(I18n.t("loading"), x, y + 30, 20, 500, Ink.MID, -1);
+            k.text(k.fit(prefs.list("sources").isEmpty() ? I18n.t("no_sources") : I18n.t("loading"), 20, 500, w), x, y + 30, 20, 500, Ink.MID, -1);
             return;
         }
         float yy = y, end = y + h;

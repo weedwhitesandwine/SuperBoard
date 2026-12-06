@@ -101,6 +101,9 @@ final class Prefs {
     int photoSec() { return p.getInt("photoSec", 300); }
     void photoSec(int v) { p.edit().putInt("photoSec", v).apply(); }
     String onePhoto() { return p.getString("onePhoto", ""); }
+    /** The folder photos come from; empty = SuperBoard's own folder. */
+    String photoDir() { return p.getString("photoDir", ""); }
+    void photoDir(String v) { p.edit().putString("photoDir", v).apply(); }
     void onePhoto(String v) { p.edit().putString("onePhoto", v).apply(); }
     /** "landscape" or "portrait". */
     String orient() { return p.getString("orient", "landscape"); }

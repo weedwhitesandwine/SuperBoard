@@ -55,20 +55,71 @@ final class Photos {
         }
     }
 
-    /** Every picture in the folder and its subfolders, by name. */
-    static List<File> list() {
+    /** The folder the user chose for photos, or SuperBoard's own. */
+    static File source(Prefs p) {
+        String d = p.photoDir();
+        return d.isEmpty() ? dir() : new File(d);
+    }
+
+    /** The places a folder can be chosen from: the tablet's own storage, then any SD card. {path, name} */
+    static List<String[]> roots() {
+        List<String[]> out = new ArrayList<>();
+        out.add(new String[]{Environment.getExternalStorageDirectory().getPath(), I18n.t("tablet")});
+        File[] vs = new File("/storage").listFiles();   // removable cards appear here as /storage/XXXX-XXXX
+        if (vs != null) {
+            java.util.Arrays.sort(vs);
+            int n = 0;
+            for (File v : vs) {
+                String nm = v.getName();
+                if (nm.equals("emulated") || nm.equals("self") || !v.isDirectory() || !v.canRead()) continue;
+                n++;
+                out.add(new String[]{v.getPath(), I18n.t("sd_card") + (n > 1 ? " " + n : "")});
+            }
+        }
+        return out;
+    }
+
+    /** A folder as people see it: "SD card › DCIM › Camera". */
+    static String pretty(File f) {
+        if (f.equals(dir())) return I18n.t("own_folder");
+        String p = f.getPath();
+        for (String[] r : roots()) {
+            if (p.equals(r[0])) return r[1];
+            if (p.startsWith(r[0] + "/")) return r[1] + " › " + p.substring(r[0].length() + 1).replace("/", " › ");
+        }
+        // a card that has been taken out: /storage/XXXX-XXXX/...
+        String[] parts = p.split("/");
+        if (parts.length >= 3 && parts[1].equals("storage") && !parts[2].equals("emulated") && !parts[2].equals("self")) {
+            StringBuilder b = new StringBuilder(I18n.t("sd_card"));
+            for (int i = 3; i < parts.length; i++) b.append(" › ").append(parts[i]);
+            return b.toString();
+        }
+        return p;
+    }
+
+    /** Every picture in the folder and its subfolders (four levels down), by name. */
+    static List<File> list(File root) {
+        return list(root, () -> false);
+    }
+
+    /** As list(root), giving up early once stop says so (the answer is then incomplete and unused). */
+    static List<File> list(File root, java.util.function.BooleanSupplier stop) {
         List<File> out = new ArrayList<>();
-        walk(dir(), out, 0);
+        walk(root, out, 0, stop);
         out.sort((a, b) -> a.getPath().compareToIgnoreCase(b.getPath()));
         return out;
     }
 
-    private static void walk(File d, List<File> out, int depth) {
+    private static void walk(File d, List<File> out, int depth, java.util.function.BooleanSupplier stop) {
         File[] fs = d.listFiles();
-        if (fs == null || depth > 4) return;
+        if (fs == null || depth > 4 || stop.getAsBoolean()) return;
         for (File f : fs) {
-            if (f.getName().startsWith(".")) continue;
-            if (f.isDirectory()) walk(f, out, depth + 1);
+            String name = f.getName();
+            if (name.startsWith(".")) continue;
+            if (f.isDirectory()) {
+                // apps' own files and the card's recovered fragments are not anyone's photos
+                if (!name.equals("Android") && !name.equals("LOST.DIR")) walk(f, out, depth + 1, stop);
+            }
             else {
                 String n = f.getName().toLowerCase(Locale.ROOT);
                 if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp") || n.endsWith(".bmp") || n.endsWith(".gif"))
@@ -79,6 +130,10 @@ final class Photos {
 
     /** Decodes a photo no bigger than needed for a w × h pixel box, turned the right way up. */
     static Bitmap decode(File f, int w, int h) {
+        return decode(f, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    static Bitmap decode(File f, int w, int h, Bitmap.Config cfg) {
         try {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
@@ -95,6 +150,7 @@ final class Photos {
             while (sw / (sample * 2) >= w && sh / (sample * 2) >= h) sample *= 2;
             o = new BitmapFactory.Options();
             o.inSampleSize = sample;
+            o.inPreferredConfig = cfg;
             Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
             if (b == null || rot == 0) return b;
             Matrix m = new Matrix();

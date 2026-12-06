@@ -44,6 +44,11 @@ final class Fetch {
 
     // ---------------------------------------------------------------- plumbing
     static byte[] getBytes(String url) throws Exception {
+        return getBytes(url, 0);
+    }
+
+    private static byte[] getBytes(String url, int hops) throws Exception {
+        if (hops > 5) throw new Exception("too many redirects " + url);
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(20000);
@@ -54,7 +59,7 @@ final class Fetch {
         if (code >= 300 && code < 400) {   // https -> http hops are not followed automatically
             String to = c.getHeaderField("Location");
             c.disconnect();
-            if (to != null) return getBytes(new URL(new URL(url), to).toString());
+            if (to != null) return getBytes(new URL(new URL(url), to).toString(), hops + 1);
         }
         if (code != 200) throw new Exception("HTTP " + code + " " + url);
         try (InputStream in = c.getInputStream()) {
@@ -115,29 +120,32 @@ final class Fetch {
     }
 
     // ---------------------------------------------------------------- weather (Open-Meteo)
-    void weather() throws Exception {
-        if (!prefs.hasCity()) return;
+    /** False if there's nothing to fetch; throws if the fetch failed. */
+    boolean weather() throws Exception {
+        if (!prefs.hasCity()) return false;
         boolean f = prefs.fahrenheit();
         String url = "https://api.open-meteo.com/v1/forecast?latitude=" + prefs.lat() + "&longitude=" + prefs.lon()
                 + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,surface_pressure,weather_code,is_day"
                 + "&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max"
-                + "&timezone=auto&forecast_days=7&timeformat=unixtime"
+                + "&timezone=auto&forecast_days=8&timeformat=unixtime"
                 + (f ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "");
         JSONObject j = new JSONObject(get(url));
         j.put("_t", System.currentTimeMillis());
         j.put("_f", f);
         write("weather.json", j.toString());
+        return true;
     }
 
     // ---------------------------------------------------------------- markets (Yahoo Finance)
-    void markets() throws Exception {
+    boolean markets() throws Exception {
         JSONObject old = readObj("markets.json");
         JSONObject out = new JSONObject();
-        int ok = 0;
+        int ok = 0, tried = 0;
         for (String id : prefs.list("markets")) {
             String[] m = Catalog.market(id);
             if (m == null) continue;
+            tried++;
             try {
                 String q = enc(m[2]);
                 JSONObject r = null;
@@ -168,9 +176,10 @@ final class Fetch {
             }
             Thread.sleep(250);
         }
-        if (ok == 0 && old != null) return;   // keep the older prices rather than an empty board
+        if (ok == 0 && tried > 0) throw new Exception("no market answered");   // keeps the older prices on screen
         out.put("_t", System.currentTimeMillis());
         write("markets.json", out.toString());
+        return tried > 0;
     }
 
     // ---------------------------------------------------------------- headlines
@@ -179,11 +188,13 @@ final class Fetch {
         long t;
     }
 
-    void news() throws Exception {
+    boolean news() throws Exception {
         List<List<Item>> per = new ArrayList<>();
+        int tried = 0;
         for (String id : prefs.list("sources")) {
             String[] s = Catalog.source(id);
             if (s == null) continue;
+            tried++;
             try {
                 per.add(s[5].equals("cnn") ? cnn(s) : rss(s));
             } catch (Exception e) {
@@ -204,8 +215,13 @@ final class Fetch {
             }
             if (!any) break;
         }
-        if (arr.length() == 0) return;
+        if (arr.length() == 0) {
+            if (tried > 0) throw new Exception("no headlines came");   // keeps the older ones on screen
+            write("news.json", new JSONObject().put("_t", System.currentTimeMillis()).put("items", arr).toString());   // none chosen
+            return false;
+        }
         write("news.json", new JSONObject().put("_t", System.currentTimeMillis()).put("items", arr).toString());
+        return true;
     }
 
     private static final Pattern SKIP = Pattern.compile("/(videos?|live|av|sounds|iplayer|programmes)/");
@@ -282,9 +298,9 @@ final class Fetch {
     }
 
     // ---------------------------------------------------------------- your team (ESPN)
-    void team() throws Exception {
+    boolean team() throws Exception {
         String lg = prefs.league(), id = prefs.teamId();
-        if (lg.isEmpty() || id.isEmpty() || !prefs.card().equals("team")) return;
+        if (lg.isEmpty() || id.isEmpty() || !prefs.card().equals("team")) return false;
         String base = "https://site.api.espn.com/apis/site/v2/sports/" + lg + "/teams/" + id + "/schedule";
         boolean soccer = lg.startsWith("soccer/");
         List<JSONObject> evs = new ArrayList<>();
@@ -296,8 +312,10 @@ final class Fetch {
             long t = espnDate(e.optString("date"));
             JSONObject comp = e.getJSONArray("competitions").getJSONObject(0);
             JSONObject type = comp.getJSONObject("status").getJSONObject("type");
-            String state = type.optString("state");
-            boolean done = type.optBoolean("completed") || state.equals("post");
+            String state = type.optString("state"), status = type.optString("name");
+            if (status.contains("POSTPONED") || status.contains("CANCELED") || status.contains("ABANDONED") || status.contains("SUSPENDED")) continue;
+            boolean done = type.optBoolean("completed") || state.equals("post") && !score(comp.getJSONArray("competitors").getJSONObject(0)).isEmpty();
+            if (state.equals("post") && !done) continue;   // over but with no result: neither the last match nor the next
             JSONObject us = null, them = null;
             JSONArray cs = comp.getJSONArray("competitors");
             for (int i = 0; i < cs.length(); i++) {
@@ -321,6 +339,7 @@ final class Fetch {
         if (next != null) out.put("next", next);
         if (last != null) out.put("last", last);
         write("team.json", out.toString());
+        return true;
     }
 
     private static void addEvents(List<JSONObject> l, JSONObject j) throws Exception {
@@ -439,16 +458,37 @@ final class Fetch {
         return r == null ? new JSONArray() : r;
     }
 
-    /** Fetches every part; one failing part never stops the others. Returns true if anything arrived. */
+    /** Fetches everything; true if at least one part came through, or there was nothing to fetch. */
     boolean all() {
-        boolean ok = false;
-        try { weather(); ok = true; } catch (Exception e) { Log.w(TAG, "weather: " + e); }
-        try { markets(); ok = true; } catch (Exception e) { Log.w(TAG, "markets: " + e); }
-        try { news(); ok = true; } catch (Exception e) { Log.w(TAG, "news: " + e); }
-        try { team(); ok = true; } catch (Exception e) { Log.w(TAG, "team: " + e); }
+        int good = 0, bad = 0;   // parts that fetched, parts that failed; a part with nothing to fetch counts as neither
+        try { if (weather()) good++; } catch (Exception e) { bad++; Log.w(TAG, "weather: " + e); }
+        try { if (markets()) good++; } catch (Exception e) { bad++; Log.w(TAG, "markets: " + e); }
+        try { if (news()) good++; } catch (Exception e) { bad++; Log.w(TAG, "news: " + e); }
+        try { if (team()) good++; } catch (Exception e) { bad++; Log.w(TAG, "team: " + e); }
+        boolean ok = good > 0 || bad == 0;
         try { quote(); } catch (Exception e) { Log.w(TAG, "quote: " + e); }
         try { holidays(); } catch (Exception e) { Log.w(TAG, "holidays: " + e); }
         if (ok) write("last-ok", String.valueOf(System.currentTimeMillis()));
+        try { tidy(); } catch (Exception e) { Log.w(TAG, "tidy: " + e); }
         return ok;
+    }
+
+    /** Keeps the app's own storage from growing: only the current team's badge and last, this and next year's
+     *  holidays for the weather city's country stay; anything else from earlier choices or years goes. */
+    void tidy() {
+        File[] fs = ctx.getFilesDir().listFiles();
+        if (fs == null) return;
+        String logo = prefs.teamLogo().isEmpty() ? "" : "logo-" + Integer.toHexString(prefs.teamLogo().hashCode()) + ".png";
+        int y = LocalDate.now(prefs.zone()).getYear();
+        String cc = prefs.cityCountry();
+        java.util.Set<String> keep = new java.util.HashSet<>(java.util.Arrays.asList(
+                "holidays-" + cc + "-" + (y - 1) + ".json", "holidays-" + cc + "-" + y + ".json", "holidays-" + cc + "-" + (y + 1) + ".json"));
+        for (File f : fs) {
+            String n = f.getName();
+            boolean stale = n.startsWith("logo-") && !n.equals(logo)
+                    || n.startsWith("holidays-") && !keep.contains(n)
+                    || n.endsWith(".tmp") && System.currentTimeMillis() - f.lastModified() > 3600_000L;
+            if (stale && f.isFile()) f.delete();
+        }
     }
 }
