@@ -75,6 +75,10 @@ public class SettingsActivity extends Activity {
     protected void onPause() {
         super.onPause();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        // Leaving for anywhere but the board closes SuperBoard altogether, settings and board both.
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        boolean screenOn = pm == null || pm.isInteractive();
+        if (screenOn && !isChangingConfigurations() && !isFinishing()) finishAffinity();
     }
 
     @Override

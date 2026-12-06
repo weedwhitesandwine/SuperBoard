@@ -56,7 +56,9 @@ If you sync with Supernote Cloud or a Private Cloud, the folder syncs like any o
 
 ## When you leave it
 
-SuperBoard turns the screen the way you chose only while it's open. Press Home or close it and the tablet goes back to its own rotation setting.
+To close SuperBoard, tap the board and choose **Close** in the bar along the bottom.
+
+Leaving it any other way (Home, a gesture, another app) closes it too, so it never waits behind the Supernote's own screens and comes back by itself. It turns the screen the way you chose only while it's open; once it closes, the tablet goes back to its own rotation. Letting the screen sleep doesn't close it.
 
 ## Battery
 

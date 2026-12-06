@@ -12,6 +12,7 @@ import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.view.View;
 import android.view.WindowManager;
 
@@ -30,7 +31,7 @@ public class Main extends Activity implements BoardView.Host {
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
     private final ExecutorService pics = Executors.newSingleThreadExecutor();
 
-    private boolean fetching, resumed;
+    private boolean fetching, resumed, toSettings, asking;
     private long nextFetch, nextSwap, nextPhoto, menuUntil, lastMinute;
     private List<File> order = new ArrayList<>();
     private int idx;
@@ -44,13 +45,15 @@ public class Main extends Activity implements BoardView.Host {
         fetch = new Fetch(this, prefs);
         board = new BoardView(this, prefs, fetch, this);
         setContentView(board);
-        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            asking = true;
             requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
-        else Photos.ensureDir();
+        } else Photos.ensureDir();
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        asking = false;
         Photos.ensureDir();
         if (board.page == BoardView.PICTURES) startPhotos();
     }
@@ -59,6 +62,7 @@ public class Main extends Activity implements BoardView.Host {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        toSettings = false;
         setRequestedOrientation(prefs.orientation());
         immersive();
         I18n.lang = prefs.lang();
@@ -101,6 +105,12 @@ public class Main extends Activity implements BoardView.Host {
         // Stop asking for a rotation as soon as we're left. The Supernote's home screen is see-through
         // and asks for none, so the system would otherwise keep the tablet turned the way SuperBoard wanted.
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        // Leaving SuperBoard closes it. The home screen only lies on top of it, so a paused board would come
+        // back by itself whenever the home is put away. Kept open only for its own settings, the first-run
+        // permission question, a turn of the screen, or the screen going to sleep.
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        boolean screenOn = pm == null || pm.isInteractive();
+        if (!toSettings && !asking && screenOn && !isChangingConfigurations() && !isFinishing()) finish();
     }
 
 
@@ -269,6 +279,7 @@ public class Main extends Activity implements BoardView.Host {
             int hit = board.menuHit(x, y);
             if (hit == 0) {
                 board.menu = false;
+                toSettings = true;
                 startActivity(new Intent(this, SettingsActivity.class));
             } else if (hit == 1) {
                 board.menu = false;
