@@ -58,44 +58,71 @@ final class Agenda {
         List<Calendars.Ev> then = new ArrayList<>();
     }
 
+    /**
+     * What the black card shows. Everything that has a claim on it takes turns, one a minute: every event
+     * happening now, the next timed event today (several if they start together) and every all-day event today.
+     * In the 15 minutes before the next event starts, it holds the card alone. With nothing left today, the next
+     * busy day's all-day events and its first timed event take turns.
+     */
     Next next() {
         ZoneId z = b.zone();
         long now = System.currentTimeMillis();
         LocalDate today = LocalDate.now(z);
         Next n = new Next();
-        List<Calendars.Ev> timedToday = new ArrayList<>();
-        Calendars.Ev cur = null, nextToday = null, later = null, allToday = null;
+        List<Calendars.Ev> timedToday = new ArrayList<>(), nowL = new ArrayList<>(), allToday = new ArrayList<>();
         for (Calendars.Ev e : evs) {
             if (e.allDay) {
-                if (e.on(today, z) && allToday == null) allToday = e;
-                else if (e.day.isAfter(today) && later == null) later = e;
+                if (e.on(today, z)) allToday.add(e);
                 continue;
             }
-            LocalDate sd = e.startDay(z);
-            if (sd.equals(today)) timedToday.add(e);
-            if (e.start <= now && e.end > now && cur == null) cur = e;
-            else if (e.start > now && sd.equals(today) && nextToday == null) nextToday = e;
-            else if (e.start > now && sd.isAfter(today) && (later == null || startMs(e, z) < startMs(later, z))) later = e;
+            if (e.startDay(z).equals(today)) timedToday.add(e);
+            if (e.start <= now && e.end > now) nowL.add(e);
         }
-        if (later != null && later.allDay) {   // a timed event can come before the first all-day one
-            for (Calendars.Ev e : evs) if (!e.allDay && e.start > now && e.startDay(z).isAfter(today) && startMs(e, z) < startMs(later, z)) { later = e; break; }
+        long first = Long.MAX_VALUE;
+        for (Calendars.Ev e : timedToday) if (e.start > now) first = Math.min(first, e.start);
+        List<Calendars.Ev> cands = new ArrayList<>();
+        List<String> caps = new ArrayList<>();
+        boolean hold = first != Long.MAX_VALUE && first - now <= 15 * 60_000L;
+        if (!hold) for (Calendars.Ev e : nowL) { cands.add(e); caps.add(I18n.f("now_until", b.hm(e.end))); }
+        for (Calendars.Ev e : timedToday) if (e.start == first) { cands.add(e); caps.add(I18n.f("next_in", inTime(e.start - now))); }
+        if (!hold) for (Calendars.Ev e : allToday) { cands.add(e); caps.add(I18n.t("today_allday")); }
+        if (cands.isEmpty()) {
+            // nothing left today: the next day that has anything, its all-day events and its first timed one
+            LocalDate day = null;
+            for (Calendars.Ev e : evs) {
+                LocalDate d = e.startDay(z);
+                if (d.isAfter(today) && (day == null || d.isBefore(day))) day = d;
+            }
+            long firstThen = Long.MAX_VALUE;
+            for (Calendars.Ev e : evs) if (!e.allDay && e.startDay(z).equals(day)) firstThen = Math.min(firstThen, e.start);
+            for (Calendars.Ev e : evs) {
+                if (day == null || !e.startDay(z).equals(day)) continue;
+                if (e.allDay) {
+                    cands.add(e);
+                    caps.add(I18n.f("next_on", dayWord(day, today)));
+                } else if (e.start == firstThen) {
+                    cands.add(e);
+                    caps.add(I18n.f("next_on", dayWord(day, today) + " " + b.hm(e.start)));
+                }
+            }
         }
-        if (cur != null) {
-            n.ev = cur;
-            n.cap = I18n.f("now_until", b.hm(cur.end));
-        } else if (nextToday != null) {
-            n.ev = nextToday;
-            n.cap = I18n.f("next_in", inTime(nextToday.start - now));
-        } else if (allToday != null) {
-            n.ev = allToday;
-            n.cap = I18n.t("today_allday");
-        } else if (later != null) {
-            n.ev = later;
-            n.cap = I18n.f("next_on", dayWord(later.startDay(z), today) + (later.allDay ? "" : " " + b.hm(later.start)));
-        }
-        if (n.ev != null && !n.ev.allDay)
+        if (cands.isEmpty()) return n;
+        int i = (int) ((now / 60_000) % cands.size());
+        n.ev = cands.get(i);
+        n.cap = caps.get(i) + (cands.size() > 1 ? " · " + (i + 1) + "/" + cands.size() : "");
+        if (!n.ev.allDay)
             for (Calendars.Ev e : timedToday) if (e.start > n.ev.start && n.then.size() < 2) n.then.add(e);
         return n;
+    }
+
+    /** The line under the card's title: when and where, but not "All day" when the heading already says it. */
+    private String detail(Next nx) {
+        boolean said = nx.ev.allDay && !nx.ev.multiDay() && nx.cap.startsWith(I18n.t("today_allday"));
+        String sp = said ? "" : span(nx.ev), w = nx.ev.where;
+        String out = sp.isEmpty() ? w : w.isEmpty() ? sp : sp + " · " + w;
+        if (out.isEmpty())   // say which calendar it's from rather than leave the line blank
+            for (Calendars.Cal c : cals) if (c.id.equals(nx.ev.cal)) out = c.name;
+        return out;
     }
 
     private static long startMs(Calendars.Ev e, ZoneId z) {
@@ -220,7 +247,7 @@ final class Agenda {
         k.text(k.fit(nx.cap.toUpperCase(I18n.locale()), 15 * f, 700, tw), x + px, cy, 15 * f, 700, Color.WHITE, -1, false, 0.12f);
         float ty = cy + 8 * f + ts * 0.8f;
         k.text(k.fit(nx.ev.title, ts, 800, tw), x + px, ty, ts, 800, Color.WHITE, -1);
-        String detail = span(nx.ev) + (nx.ev.where.isEmpty() ? "" : " · " + nx.ev.where);
+        String detail = detail(nx);
         float dy = ty + 30 * f;
         k.text(k.fit(detail, 20 * f, 500, tw), x + px, dy, 20 * f, 500, Color.WHITE, -1);
         if (nx.then.isEmpty()) return;
@@ -526,7 +553,7 @@ final class Agenda {
         int lines = bottom - top - detailH - more * rowH >= lineH * 2 ? 2 : 1;
         Calendars.Ev first = rows.get(0);
         float th = k.para(first.title, x + px, top, tw, big, 800, Color.WHITE, lines, 1.05f, false);
-        String detail = span(first) + (first.where.isEmpty() ? "" : " · " + first.where);
+        String detail = detail(nx);
         yy = top + th + small * 0.95f;
         k.text(k.fit(detail, small, 500, tw), x + px, yy, small, 500, 0xFFCCCCCC, -1);
         LocalDate today = LocalDate.now(b.zone());
