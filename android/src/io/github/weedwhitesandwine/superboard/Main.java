@@ -36,10 +36,15 @@ public class Main extends Activity implements BoardView.Host {
     private List<File> order = new ArrayList<>();
     private int idx;
     private int photoJob;
+    private int startRotation = -1;   // how the screen was turned before SuperBoard opened
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        try {
+            startRotation = getWindowManager().getDefaultDisplay().getRotation();
+        } catch (Exception ignored) {
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         prefs = new Prefs(this);
         fetch = new Fetch(this, prefs);
@@ -331,7 +336,19 @@ public class Main extends Activity implements BoardView.Host {
                 fetchNow();
                 if (board.page == BoardView.PICTURES) startPhotos();
             } else if (hit == 2) {
-                finish();
+                // Put the screen back the way it was before SuperBoard turned it, then let go and close.
+                // Letting go alone isn't enough: on a tablet lying flat the sensor can't tell which way is up,
+                // so Android would leave the next screen turned the way SuperBoard wanted it.
+                board.menu = false;
+                int back = startRotation == 1 ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        : startRotation == 2 ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                        : startRotation == 3 ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                        : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+                setRequestedOrientation(back);
+                h.postDelayed(() -> {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                    finish();
+                }, 900);
                 return;
             } else if (!board.inMenuBar(y)) {
                 board.menu = false;
