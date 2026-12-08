@@ -84,9 +84,11 @@ public class Main extends Activity implements BoardView.Host {
             case "today": board.page = BoardView.TODAY; break;
             case "briefing": board.page = BoardView.BRIEFING; break;
             case "pictures": board.page = BoardView.PICTURES; break;
+            case "agenda": board.page = board.agenda.any() ? BoardView.AGENDA : BoardView.TODAY; break;
             default:
                 int p = prefs.page();
-                board.page = p == BoardView.BRIEFING || p == BoardView.PICTURES ? p : BoardView.TODAY;
+                board.page = BoardView.TODAY;
+                for (int q : board.pages()) if (q == p) board.page = p;
         }
         nextSwap = now + prefs.swapMin() * 60_000L;
         if (board.page == BoardView.PICTURES) startPhotos();
@@ -155,7 +157,7 @@ public class Main extends Activity implements BoardView.Host {
             }
             if (!fetching && now >= nextFetch) fetchNow();
             if (prefs.mode().equals("turns") && board.page != BoardView.PICTURES && now >= nextSwap) {
-                board.page = board.page == BoardView.TODAY ? BoardView.BRIEFING : BoardView.TODAY;
+                board.page = nextTurn(board.page);
                 nextSwap = now + prefs.swapMin() * 60_000L;
                 redraw = true;
             }
@@ -173,6 +175,18 @@ public class Main extends Activity implements BoardView.Host {
             h.postDelayed(this, Math.max(500, next - System.currentTimeMillis()));
         }
     };
+
+    /** Taking turns: Today, then the Agenda if there is one, then the Briefing, round again. */
+    private int nextTurn(int p) {
+        int[] all = board.pages();
+        int i = 0;
+        while (i < all.length && all[i] != p) i++;
+        for (int j = 1; j <= all.length; j++) {
+            int q = all[(i + j) % all.length];
+            if (q != BoardView.PICTURES) return q;
+        }
+        return BoardView.TODAY;
+    }
 
     private void battery() {
         try {
@@ -282,7 +296,10 @@ public class Main extends Activity implements BoardView.Host {
     @Override
     public void swipe(int dir) {
         board.menu = false;
-        board.page = (board.page + dir + 3) % 3;
+        int[] all = board.pages();
+        int i = 0;
+        while (i < all.length && all[i] != board.page) i++;
+        board.page = all[((i + dir) % all.length + all.length) % all.length];
         nextSwap = System.currentTimeMillis() + prefs.swapMin() * 60_000L;
         if (board.page == BoardView.PICTURES) startPhotos();
         else releasePhoto();

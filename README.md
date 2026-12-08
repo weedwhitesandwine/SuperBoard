@@ -2,11 +2,11 @@
 
 # SuperBoard
 
-A **dashboard and picture frame for the Supernote** Manta and Nomad. Open it and the tablet becomes a calm, e-ink wall board: the time, the weather, the week ahead, the headlines, the markets and your team's next match. Or a slideshow of your own photos.
+A **dashboard and picture frame for the Supernote** Manta and Nomad. Open it and the tablet becomes a calm, e-ink wall board: the time, the weather, the week ahead, your calendars, the headlines, the markets and your team's next match. Or a slideshow of your own photos.
 
 It is an ordinary app you open and close. While it's open it keeps the tablet awake ([see below](#sleep-power-off-and-battery)). It doesn't run in the background, doesn't start by itself and doesn't change anything else on the tablet: close it and your Supernote is exactly as before. Uninstall it and it's gone.
 
-Everything comes straight over the tablet's own Wi-Fi from free public sources. There's no account, no server of ours and no tracking.
+Everything comes straight over the tablet's own Wi-Fi, from free public sources and from any calendars you add. There's no account, no server of ours and no tracking.
 
 *Not made by or affiliated with Ratta / Supernote.*
 
@@ -18,7 +18,8 @@ Everything comes straight over the tablet's own Wi-Fi from free public sources. 
 
 Swipe left or right to move between them. Tap anywhere for the menu: **Settings**, **Refresh** and **Close**.
 
-- **Today**: a big clock and the date, the weather now with humidity, wind, UV, pressure, sunrise and sunset, a month calendar with public holidays marked, the next 24 hours of temperature and rain, the next seven days, how much of the year has gone, the next public holiday, and either your team's next match or a quote of the day.
+- **Today**: a big clock and the date, the weather now with humidity, wind, UV, pressure, sunrise and sunset, a month calendar with public holidays marked (and your events, if you've added a calendar), the next 24 hours of temperature and rain, the next seven days, how much of the year has gone, the next public holiday, and a black card with your team's next match, a quote of the day or your next events.
+- **Agenda** (once you've [added a calendar](#calendars)): what's next in a black card, today hour by hour with the events still to come outlined, the next five days with events, and the next four weeks with a dot for each event, a bar for trips of several days and a ring for public holidays. Each calendar has its own mark (solid, outline or stripes), so you can tell them apart in black and white.
 - **Briefing**: a newspaper-style front page. One lead story with its summary, four more below it, then a column of one-line headlines, each marked with its source. Beside them, your markets, each with a month's price line and the day's move.
 - **Pictures**: a slideshow of your own photos, each shown whole with white around it, with a small clock and the temperature in the corner if you like. Tap the right or left third of the screen for the next or previous photo.
 
@@ -28,10 +29,11 @@ Swipe left or right to move between them. Tap anywhere for the menu: **Settings*
 - **Language**: English, Español, Français, Deutsch, Italiano, 日本語, 简体中文, 繁體中文.
 - **Weather city**: search by name. **Time zone**: the tablet's own, the weather city's, or any from the list.
 - **Units and clock**: °C or °F, 24-hour or 12-hour.
-- **Team or quote**: the black card on the Today page shows either **your team**'s next match and last result (football leagues in Europe, the Americas, Japan and China, plus the NFL, NBA, MLB and NHL), or a **quote of the day**: one new quote each day, in English.
+- **Black card**: the black card on the Today page shows **your team**'s next match and last result (football leagues in Europe, the Americas, Japan and China, plus the NFL, NBA, MLB and NHL), a **quote of the day** (one new quote each day, in English), or **up next**: your next three events, once you've added a calendar.
+- **Calendars**: add your Google, iCloud, Outlook.com or Proton calendar, or any iCal address ([how](#calendars)). Tap a calendar's mark to change it, or remove it.
 - **Markets**: about 60 to choose from: stock indices across the world, government bonds, currencies, commodities and crypto.
 - **Headlines**: 50 sources, grouped by region and language ([full list](#where-the-information-comes-from)). Tick any mix; their stories take turns.
-- **What's on screen**: Today only, Briefing only, Today and Briefing taking turns (every 1, 5 or 15 minutes, or every hour), or Pictures only. Swiping by hand always works.
+- **What's on screen**: Today only, Briefing only, Agenda only (once you've added a calendar), the pages taking turns (every 1, 5 or 15 minutes, or every hour), or Pictures only. Swiping by hand always works.
 - **Update every** 1, 5, 15 or 30 minutes, 1 hour or 6 hours.
 - **Each photo shows for** 30 seconds, 1, 5 or 15 minutes, or 1 hour. Or show **one photo only**, chosen from a grid.
 - **Photos come from**: SuperBoard's own folder, or any folder you choose on the tablet or an SD card.
@@ -86,9 +88,35 @@ Put them in **MyStyle › Plugins › SuperBoard › Pictures** on the tablet, b
 
 Subfolders are included (up to four levels down). JPEG, PNG, WebP, GIF and BMP all work; they're shown in shades of grey, in a shuffled order.
 
+## Calendars
+
+SuperBoard shows your calendars without signing in to anything. Each calendar service can give you a **private address** for a calendar: a long, unguessable web link that lets an app read it (and only read it). You give SuperBoard that address once, and it reads the calendar again at every update.
+
+<p align="center"><img src="docs/agenda-nomad.png" width="49%" alt="Agenda page with two calendars"> <img src="docs/add-calendar.png" width="49%" alt="Adding a calendar with the QR code"></p>
+
+**Where to find the address**
+
+- **Google Calendar**: open [calendar.google.com](https://calendar.google.com) on a computer (the phone app doesn't show it). Settings (the gear) › under *Settings for my calendars*, click your calendar › *Integrate calendar* › copy the **Secret address in iCal format**. Don't use the *Public address* above it: that one only works if you've made the calendar public. On a work or school account, the administrator may have switched the secret address off.
+- **iCloud (Apple Calendar)**: on an iPhone, open Calendar › *Calendars* › tap ⓘ beside the calendar › switch on **Public Calendar** › *Share Link* › copy it. On a Mac: Calendar › right-click the calendar › *Share Calendar…* › tick *Public Calendar* › copy the address. "Public" here means *anyone who has the link*: the calendar isn't listed or searchable anywhere.
+- **Outlook.com**: [outlook.live.com](https://outlook.live.com) › Settings › *Calendar* › *Shared calendars* › under *Publish a calendar*, choose the calendar and **Can view all details** › *Publish* › copy the **ICS** link.
+- **Proton Calendar** (paid plans): [calendar.proton.me](https://calendar.proton.me) › Settings › *Calendars* › your calendar › *Share with anyone* › *Create link* › **Full view** › copy the link.
+- **Anything else** that gives an iCal (`.ics`) or `webcal://` link works the same way, such as a sports fixtures calendar or a school's term dates.
+
+**Adding it**
+
+1. In SuperBoard's Settings, under **Calendars**, tap **Add a calendar**.
+2. Scan the QR code with your phone's camera (the phone must be on the same Wi-Fi as the tablet). A small page opens on the phone.
+3. Paste the address, give the calendar a name if you like, pick its mark, and tap **Add**. The tablet shows how many events it found in the next six weeks.
+
+You can also type the address on the tablet, in the box under the QR code, but they're long. The page on your phone is served by the tablet itself, on your home Wi-Fi only, at a random address that changes each time; it stops when you leave the Add screen, or after 10 minutes.
+
+**Keep the address private.** Anyone who has it can read that calendar. SuperBoard keeps it in its own private storage on the tablet and only ever reads the calendar; it can't change it. If an address gets out, make a new one: Google has a *Reset* button beside the secret address, iCloud lets you switch Public Calendar off and on again, and Outlook.com and Proton let you remove the link and create a new one. Then remove the calendar in SuperBoard and add the new address.
+
+SuperBoard reads up to six weeks ahead. Repeating events, moved or cancelled occurrences, all-day events, trips of several days and events in other time zones are all shown at the right time in yours. A calendar that can't be read for a while keeps showing its last good copy, and Settings says when it was last read.
+
 ## What it keeps on the tablet
 
-Apart from the photo folder, SuperBoard creates no folders. Its settings and the latest weather, headlines, markets, quote and holidays live in the app's own private storage, which you don't see in the file manager. Each is a single file that's replaced at every update, and after each update SuperBoard clears out anything no longer needed (an old team's badge, holidays of a city you've moved away from, past years), so nothing builds up over time. Uninstalling the app removes all of it.
+Apart from the photo folder, SuperBoard creates no folders. Its settings (including your calendar addresses) and the latest weather, headlines, markets, quote, holidays and calendar events live in the app's own private storage, which you don't see in the file manager. Each is a single file that's replaced at every update, and after each update SuperBoard clears out anything no longer needed (an old team's badge, holidays of a city you've moved away from, past years), so nothing builds up over time. Uninstalling the app removes all of it.
 
 ## When you leave it
 
@@ -118,6 +146,7 @@ Everything is fetched by the tablet itself, straight from these public sources. 
 | Your team's next match, last result and badge | ESPN's public scores data (`site.api.espn.com`) |
 | Quote of the day | [ZenQuotes](https://zenquotes.io) ("Inspirational quotes provided by ZenQuotes API"), with [FavQs](https://favqs.com) as a backup |
 | Headlines | The newspapers' and broadcasters' own RSS feeds, listed below |
+| Your calendars | The private addresses you add ([see above](#calendars)), read straight from Google, iCloud, Outlook.com, Proton or wherever they point |
 | Weather icons, fonts, layout | Made or bundled in the app; nothing fetched |
 
 **Headline sources** (50; you tick the ones you want in Settings, and their stories take turns). Each link is the exact feed SuperBoard reads. CNN no longer offers feeds, so its headlines come from its text-only site.

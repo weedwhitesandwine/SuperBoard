@@ -112,6 +112,7 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        stopServer();
         bg.shutdownNow();
     }
 
@@ -278,6 +279,7 @@ public class SettingsActivity extends Activity {
     // ---------------------------------------------------------------- the main page
     private void main() {
         job++;
+        stopServer();
         LinearLayout root = page(I18n.t("settings"), I18n.t("done"), this::finish);
         LinearLayout cols = new LinearLayout(this);
         cols.setOrientation(LinearLayout.HORIZONTAL);
@@ -360,16 +362,22 @@ public class SettingsActivity extends Activity {
                 pill(I18n.t("h24"), prefs.h24(), () -> { prefs.h24(true); main(); }),
                 pill(I18n.t("h12"), !prefs.h24(), () -> { prefs.h24(false); main(); })));
 
+        calendarsSection(c1);
+
         // column 2: team, markets, what's on screen, update, photos
         c2.addView(h2(I18n.t("card_title")));
-        boolean quoteOn = prefs.card().equals("quote");
+        String card = prefs.card();
+        boolean quoteOn = card.equals("quote");
         Flow cf = flow(
-                pill(I18n.t("team"), !quoteOn, () -> { prefs.card("team"); changed(); main(); }),
-                pill(I18n.t("quote"), quoteOn, () -> { prefs.card("quote"); changed(); main(); }));
+                pill(I18n.t("team"), card.equals("team"), () -> { prefs.card("team"); changed(); main(); }),
+                pill(I18n.t("quote"), quoteOn, () -> { prefs.card("quote"); changed(); main(); }),
+                pill(I18n.t("up_next"), card.equals("upnext"), () -> { prefs.card("upnext"); changed(); main(); }));
         cf.setPadding(0, 0, 0, u(10));
         c2.addView(cf);
         if (quoteOn) {
             c2.addView(note(I18n.t("quote_note")));
+        } else if (card.equals("upnext")) {
+            c2.addView(note(Calendars.any(prefs) ? I18n.t("upnext_note") : I18n.t("upnext_needs")));
         } else {
             String[] lg = Catalog.league(prefs.league());
             c2.addView(box(lg == null || prefs.teamId().isEmpty() ? I18n.t("no_team") : lg[1], this::leagues));
@@ -397,7 +405,9 @@ public class SettingsActivity extends Activity {
         String mode = prefs.mode();
         c2.addView(markRow(I18n.t("only_today"), mode.equals("today"), true, 16, () -> { prefs.mode("today"); main(); }));
         c2.addView(markRow(I18n.t("only_briefing"), mode.equals("briefing"), true, 16, () -> { prefs.mode("briefing"); main(); }));
-        c2.addView(markRow(I18n.t("turns"), mode.equals("turns"), true, 16, () -> { prefs.mode("turns"); main(); }));
+        boolean hasCals = Calendars.any(prefs);
+        if (hasCals) c2.addView(markRow(I18n.t("only_agenda"), mode.equals("agenda"), true, 16, () -> { prefs.mode("agenda"); main(); }));
+        c2.addView(markRow(I18n.t(hasCals ? "turns3" : "turns"), mode.equals("turns"), true, 16, () -> { prefs.mode("turns"); main(); }));
         if (mode.equals("turns")) {
             LinearLayout sw = column();
             sw.setPadding(u(30), 0, 0, u(6));
@@ -459,6 +469,195 @@ public class SettingsActivity extends Activity {
             c1.addView(c2);
         }
         show(root, scroll(cols), "main");
+    }
+
+    // ---------------------------------------------------------------- calendars
+    private void calendarsSection(LinearLayout col) {
+        col.addView(h2(I18n.t("calendars")));
+        List<Calendars.Cal> cals = Calendars.list(prefs);
+        Map<String, Object[]> st = Calendars.status(fetch);
+        for (Calendars.Cal c : cals) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, u(4), 0, u(8));
+            CalMark m = new CalMark(this, c.mark);
+            m.setOnClickListener(v -> {
+                List<Calendars.Cal> l = Calendars.list(prefs);
+                for (Calendars.Cal x : l) if (x.id.equals(c.id)) x.mark = (x.mark + 1) % 3;
+                Calendars.save(prefs, l);
+                main();
+            });
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(u(34), u(34));
+            mlp.rightMargin = u(10);
+            r.addView(m, mlp);
+            LinearLayout t = column();
+            TextView nm = text(c.name, 17, 700, Color.BLACK);
+            nm.setSingleLine(true);
+            nm.setEllipsize(TextUtils.TruncateAt.END);
+            t.addView(nm);
+            TextView sub = note(calStatus(st.get(c.id)));
+            sub.setPadding(0, u(3), 0, 0);
+            t.addView(sub);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
+            tlp.rightMargin = u(12);
+            r.addView(t, tlp);
+            boolean asking = c.id.equals(removing);
+            TextView rm = pill(I18n.t(asking ? "remove_q" : "remove"), asking, () -> {
+                if (!c.id.equals(removing)) {
+                    removing = c.id;
+                    main();
+                    return;
+                }
+                removing = null;
+                List<Calendars.Cal> l = Calendars.list(prefs);
+                l.removeIf(x -> x.id.equals(c.id));
+                Calendars.save(prefs, l);
+                if (l.isEmpty() && prefs.mode().equals("agenda")) prefs.mode("today");
+                changed();
+                main();
+            });
+            r.addView(rm);
+            col.addView(r);
+        }
+        if (cals.isEmpty()) col.addView(note(I18n.t("cal_none")));
+        else col.addView(note(I18n.t("cal_mark_note")));
+        View add = box(I18n.t("add_cal"), this::addCalendar);
+        ((LinearLayout.LayoutParams) add.getLayoutParams()).topMargin = u(10);
+        col.addView(add);
+    }
+
+    private String removing;
+
+    private String calStatus(Object[] s) {
+        if (s == null) return I18n.t("cal_waiting");
+        int n = (Integer) s[0];
+        long ok = (Long) s[1];
+        String err = (String) s[2];
+        String when = ok == 0 ? "" : android.text.format.DateFormat.format(prefs.h24() ? "HH:mm" : "h:mm a", ok).toString();
+        if (!err.isEmpty()) return ok == 0 ? I18n.t(err) : I18n.f("cal_stale", when);
+        return I18n.f("cal_status", I18n.events(n), when);
+    }
+
+    private AddServer server;
+    private TextView serverNote;
+    private final Runnable closeServer = () -> {
+        stopServer();
+        if (serverNote != null) serverNote.setText(I18n.t("closed"));
+    };
+
+    private void stopServer() {
+        h.removeCallbacks(closeServer);
+        if (server != null) server.stop();
+        server = null;
+    }
+
+    private void addCalendar() {
+        job++;
+        stopServer();
+        LinearLayout root = page(I18n.t("add_cal"), I18n.t("back"), this::main);
+        boolean port = portrait();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(port ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        row.setPadding(0, u(18), 0, 0);
+        LinearLayout left = column(), right = column();
+        left.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable fr = new GradientDrawable();
+        fr.setCornerRadius(u(18));
+        fr.setColor(Color.WHITE);
+        fr.setStroke(Math.max(2, u(2)), Color.BLACK);
+        left.setBackground(fr);
+        left.setPadding(u(24), u(22), u(24), u(22));
+        server = new AddServer(prefs, (name, count) -> h.post(() -> {
+            if (serverNote != null) serverNote.setText(I18n.f("added", name, I18n.events(count)));
+            changed();
+        }));
+        TextView lead = text(I18n.t("scan_qr"), 18, 600, Color.BLACK);
+        lead.setGravity(Gravity.CENTER);
+        lead.setLineSpacing(0, 1.2f);
+        left.addView(lead);
+        if (server.start()) {
+            QrView qv = new QrView(this, Qr.of(server.address()));
+            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(u(nomad ? 250 : 320), u(nomad ? 250 : 320));
+            qlp.topMargin = u(14);
+            qlp.bottomMargin = u(10);
+            left.addView(qv, qlp);
+            TextView or = note(I18n.t("or_open"));
+            or.setGravity(Gravity.CENTER);
+            left.addView(or);
+            TextView addr = text(server.address().replace("http://", ""), nomad ? 19 : 24, 800, Color.BLACK);
+            addr.setGravity(Gravity.CENTER);
+            addr.setPadding(0, u(6), 0, u(12));
+            left.addView(addr);
+            serverNote = text(I18n.t("waiting"), 16, 600, Ink.MID);
+            serverNote.setGravity(Gravity.CENTER);
+            left.addView(serverNote);
+            h.postDelayed(closeServer, 10 * 60_000L);
+        } else {
+            server = null;
+            serverNote = text(I18n.t("no_wifi"), 18, 700, Color.BLACK);
+            serverNote.setPadding(0, u(20), 0, u(20));
+            left.addView(serverNote);
+        }
+
+        right.addView(h2(I18n.t("where_title")));
+        for (String key : new String[]{"where_google", "where_icloud", "where_outlook", "where_proton"}) {
+            TextView t = text(I18n.t(key), 15, 500, Color.BLACK);
+            t.setLineSpacing(0, 1.25f);
+            t.setPadding(0, u(4), 0, u(8));
+            right.addView(t);
+        }
+        right.addView(note(I18n.t("cal_private_note")));
+        right.addView(h2(I18n.t("type_instead")));
+        EditText q = new EditText(this);
+        q.setHint("https://…/basic.ics");
+        q.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        q.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(16));
+        q.setTypeface(Ink.face(500, false));
+        q.setTextColor(Color.BLACK);
+        q.setHintTextColor(Ink.SOFT);
+        q.setPadding(u(10), u(7), u(10), u(7));
+        GradientDrawable qb = new GradientDrawable();
+        qb.setCornerRadius(u(8));
+        qb.setColor(Color.WHITE);
+        qb.setStroke(Math.max(2, u(2)), Color.BLACK);
+        q.setBackground(qb);
+        right.addView(q, new LinearLayout.LayoutParams(-1, -2));
+        TextView typed = note("");
+        Flow go = flow(pill(I18n.t("add"), true, () -> {
+            String url = q.getText().toString();
+            hideKeyboard(q);
+            typed.setText(I18n.t("checking"));
+            int my = job;
+            bg.execute(() -> {
+                String msg;
+                try {
+                    String u = Calendars.normalise(url);
+                    String text = Calendars.download(u);
+                    int n = Calendars.countAhead(text, prefs.zone());
+                    String name = Calendars.feedName(text);
+                    if (name.isEmpty()) name = I18n.t("calendar");
+                    if (name.length() > 40) name = name.substring(0, 40);
+                    Calendars.add(prefs, name, u, Calendars.freeMark(prefs));
+                    msg = I18n.f("added", name, n);
+                    h.post(this::changed);
+                } catch (Calendars.Problem p) {
+                    msg = p.words();
+                }
+                String m = msg;
+                h.post(() -> { if (my == job) typed.setText(m); });
+            });
+        }));
+        go.setPadding(0, u(10), 0, 0);
+        right.addView(go);
+        right.addView(typed);
+
+        LinearLayout.LayoutParams llp = port ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1);
+        LinearLayout.LayoutParams rlp = port ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1);
+        if (port) rlp.topMargin = u(10);
+        else rlp.leftMargin = u(nomad ? 22 : 34);
+        row.addView(left, llp);
+        row.addView(right, rlp);
+        show(root, scroll(row), "addcal");
     }
 
     /** Sources with the groups for the chosen language first. */
@@ -828,6 +1027,47 @@ public class SettingsActivity extends Activity {
 
     // ---------------------------------------------------------------- small views
     /** A tick box or a radio dot. */
+    /** A calendar's mark, drawn as on the board. */
+    static final class CalMark extends View {
+        private final int mark;
+        private final Ink ink = new Ink();
+
+        CalMark(Context c, int mark) {
+            super(c);
+            this.mark = mark;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            ink.begin(c, 1);
+            float sz = Math.min(getWidth(), getHeight()) * 0.62f;
+            ink.mark(mark, (getWidth() - sz) / 2, (getHeight() - sz) / 2, sz);
+        }
+    }
+
+    /** The QR code that takes a phone to the tablet's add-a-calendar page. */
+    static final class QrView extends View {
+        private final Qr q;
+        private final Paint p = new Paint();
+
+        QrView(Context c, Qr q) {
+            super(c);
+            this.q = q;
+            p.setColor(Color.BLACK);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int n = q.size + 8;
+            float cell = (float) Math.floor(Math.min(getWidth(), getHeight()) / (float) n);
+            float off = (Math.min(getWidth(), getHeight()) - cell * n) / 2 + cell * 4;
+            c.drawColor(Color.WHITE);
+            for (int y = 0; y < q.size; y++)
+                for (int x = 0; x < q.size; x++)
+                    if (q.dark[y][x]) c.drawRect(off + x * cell, off + y * cell, off + (x + 1) * cell, off + (y + 1) * cell, p);
+        }
+    }
+
     static final class Mark extends View {
         private final boolean on, round;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

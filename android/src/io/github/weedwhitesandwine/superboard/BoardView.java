@@ -31,9 +31,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Draws the three pages (Today, Briefing, Pictures) and the tap menu. */
+/** Draws the pages (Today, Agenda, Briefing, Pictures) and the tap menu. */
 final class BoardView extends View {
-    static final int TODAY = 0, BRIEFING = 1, PICTURES = 2;
+    static final int TODAY = 0, BRIEFING = 1, PICTURES = 2, AGENDA = 3;
 
     interface Host {
         void swipe(int dir);
@@ -46,6 +46,7 @@ final class BoardView extends View {
     private final Host host;
     private final GestureDetector gestures;
     private final Map<String, Bitmap> icons = new HashMap<>();
+    final Agenda agenda;
 
     int page = TODAY;
     boolean menu;
@@ -64,6 +65,7 @@ final class BoardView extends View {
         prefs = p;
         fetch = f;
         host = h;
+        agenda = new Agenda(this, k, p);
         Ink.init(c.getAssets());
         setBackgroundColor(Color.WHITE);
         gestures = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
@@ -111,6 +113,7 @@ final class BoardView extends View {
         news = fetch.readObj("news.json");
         team = fetch.readObj("team.json");
         quote = fetch.readObj("quote.json");
+        agenda.reload(fetch);
         String ok = fetch.read("last-ok");
         lastOk = ok == null ? 0 : Long.parseLong(ok.trim());
         invalidate();
@@ -123,6 +126,15 @@ final class BoardView extends View {
     void fetchState(boolean failed) {
         lastFailed = failed;
         lastTry = System.currentTimeMillis();
+    }
+
+    JSONObject weather() {
+        return wx;
+    }
+
+    /** The pages in swipe order; the Agenda only once a calendar is added. */
+    int[] pages() {
+        return agenda.any() ? new int[]{TODAY, AGENDA, BRIEFING, PICTURES} : new int[]{TODAY, BRIEFING, PICTURES};
     }
 
     boolean portrait() {
@@ -232,12 +244,13 @@ final class BoardView extends View {
         canvas.drawColor(Color.WHITE);
         if (page == PICTURES) drawPictures();
         else if (page == BRIEFING) drawBriefing();
+        else if (page == AGENDA && agenda.any()) agenda.draw();
         else drawToday();
         if (menu) drawMenu();
     }
 
     /** The calendar and the year grid start their weeks on the same day: the weather city's country's, else the language's. */
-    private Locale weekLocale() {
+    Locale weekLocale() {
         return new Locale(I18n.locale().getLanguage(), prefs.cityCountry().isEmpty() ? I18n.locale().getCountry() : prefs.cityCountry());
     }
 
@@ -245,7 +258,7 @@ final class BoardView extends View {
     private String holsDay = "";
 
     /** The coming public holidays, read from disk once a day (or after a reload) rather than on every draw. */
-    private List<String[]> holidays() {
+    List<String[]> holidays() {
         String day = LocalDate.now(zone()).toString();
         if (hols == null || !day.equals(holsDay)) {
             hols = fetch.upcomingHolidays(zone());
@@ -267,7 +280,7 @@ final class BoardView extends View {
         }
     }
 
-    private String statusLine() {
+    String statusLine() {
         String s;
         if (lastOk == 0) s = I18n.t("loading");
         else if (lastFailed && System.currentTimeMillis() - lastOk > Math.max(30, prefs.updateMin() * 2) * 60_000L)
@@ -446,7 +459,7 @@ final class BoardView extends View {
                 k.text(String.valueOf(dnum), cx, cy + ds * 0.36f, ds, 800, Color.WHITE, 0);
             } else {
                 k.text(String.valueOf(dnum), cx, cy + ds * 0.36f, ds, 500, dnum < today.getDayOfMonth() ? Ink.SOFT : we || hol.contains(dd) ? Ink.MID : Ink.INK, 0);
-                if (hol.contains(dd)) k.circle(cx, cy + ds * 0.36f + (n ? 4 : 5), n ? 1.6f : 2, Ink.INK);
+                agenda.dayMarks(dd, cx, cy + ds * 0.36f + (n ? 4 : 5), cw, n ? 0.7f : 0.85f, dnum < today.getDayOfMonth());
             }
         }
     }
@@ -599,11 +612,13 @@ final class BoardView extends View {
     /** The black card: the team's next match, or the quote of the day. Returns its height, 0 when there's nothing to show. */
     private float blackCard(float x, float y, float w, float h, boolean n) {
         if (prefs.card().equals("quote")) return quoteCard(x, y, w, h == 0 ? 150 : h, n);
+        if (prefs.card().equals("upnext")) return agenda.any() ? agenda.upNextCard(x, y, w, h == 0 ? (n ? 130 : 170) : h, n) : 0;
         return teamCard(x, y, w, h, n);
     }
 
     private boolean hasCard() {
         if (prefs.card().equals("quote")) return quote != null && !quote.optString("q").isEmpty();
+        if (prefs.card().equals("upnext")) return agenda.any();
         return !prefs.teamId().isEmpty() && team != null && (team.optJSONObject("next") != null || team.optJSONObject("last") != null);
     }
 
@@ -917,15 +932,18 @@ final class BoardView extends View {
             k.text(l, bx + bw / 2, y + h / 2 + (n ? 6 : 8), n ? 17 : 21, 700, i == 0 ? Color.WHITE : Ink.INK, 0);
             bx -= n ? 10 : 14;
         }
-        String[] names = {I18n.t("today"), I18n.t("briefing"), I18n.t("pictures")};
         float x = n ? 20 : 30;
-        for (int i = 0; i < 3; i++) {
-            float w = k.width(names[i], n ? 15 : 18, i == page ? 800 : 500);
-            k.text(names[i], x, y + h / 2 + (n ? 5 : 7), n ? 15 : 18, i == page ? 800 : 500, i == page ? Ink.INK : Ink.MID, -1);
-            if (i == page) k.hline(x, x + w, y + h / 2 + (n ? 10 : 13), 2.5f, Ink.INK);
+        for (int pg : pages()) {
+            String name = I18n.t(pg == TODAY ? "today" : pg == AGENDA ? "agenda" : pg == BRIEFING ? "briefing" : "pictures");
+            boolean on = pg == page;
+            float w = k.width(name, n ? 15 : 18, on ? 800 : 500);
+            k.text(name, x, y + h / 2 + (n ? 5 : 7), n ? 15 : 18, on ? 800 : 500, on ? Ink.INK : Ink.MID, -1);
+            if (on) k.hline(x, x + w, y + h / 2 + (n ? 10 : 13), 2.5f, Ink.INK);
             x += w + (n ? 20 : 28);
         }
-        k.text(k.fit(I18n.t("swipe_hint"), n ? 12 : 14, 500, bx - x - 10), x + 6, y + h / 2 + (n ? 4 : 5), n ? 12 : 14, 500, Ink.MID, -1);
+        // the hint only if it fits whole; a cut-off "Swipe left…" says nothing
+        if (k.width(I18n.t("swipe_hint"), n ? 12 : 14, 500) <= bx - x - 10)
+            k.text(I18n.t("swipe_hint"), x + 6, y + h / 2 + (n ? 4 : 5), n ? 12 : 14, 500, Ink.MID, -1);
     }
 
     final float[][] menuBox = new float[3][];

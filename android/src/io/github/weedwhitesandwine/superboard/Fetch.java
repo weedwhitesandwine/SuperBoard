@@ -465,6 +465,7 @@ final class Fetch {
         try { if (markets()) good++; } catch (Exception e) { bad++; Log.w(TAG, "markets: " + e); }
         try { if (news()) good++; } catch (Exception e) { bad++; Log.w(TAG, "news: " + e); }
         try { if (team()) good++; } catch (Exception e) { bad++; Log.w(TAG, "team: " + e); }
+        try { if (Calendars.fetch(this, prefs)) good++; } catch (Exception e) { bad++; Log.w(TAG, "calendars: " + e); }
         boolean ok = good > 0 || bad == 0;
         try { quote(); } catch (Exception e) { Log.w(TAG, "quote: " + e); }
         try { holidays(); } catch (Exception e) { Log.w(TAG, "holidays: " + e); }

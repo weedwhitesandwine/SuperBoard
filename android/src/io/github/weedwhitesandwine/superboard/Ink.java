@@ -200,4 +200,36 @@ final class Ink {
         line.setStrokeWidth(stroke * s);
         c.drawPath(p, line);
     }
+
+    /** Diagonal stripes inside a rounded box (one calendar's mark). */
+    void stripes(float x, float y, float w, float h, float r, int bg, int ink, float gap, float lw) {
+        rect(x, y, w, h, r, bg);
+        c.save();
+        Path p = new Path();
+        rf.set(x * s, y * s, (x + w) * s, (y + h) * s);
+        p.addRoundRect(rf, r * s, r * s, Path.Direction.CW);
+        c.clipPath(p);
+        line.setColor(ink);
+        line.setStrokeWidth(lw * s);
+        for (float d = -h; d < w + h; d += gap) c.drawLine((x + d) * s, (y + h) * s, (x + d + h) * s, y * s, line);
+        c.restore();
+    }
+
+    /** A calendar's mark: 0 solid, 1 outline, 2 stripes. */
+    void mark(int m, float x, float y, float size) {
+        float r = size * 0.22f;
+        if (m == 0) rect(x, y, size, size, r, Ink.INK);
+        else if (m == 1) frame(x, y, size, size, r, Math.max(1.5f, size * 0.19f), Ink.INK);
+        else {
+            stripes(x, y, size, size, r, 0xFFFFFFFF, Ink.INK, size * 0.42f, size * 0.17f);
+            frame(x, y, size, size, r, Math.max(1.2f, size * 0.11f), Ink.INK);
+        }
+    }
+
+    /** A hollow circle. */
+    void ring(float x, float y, float r, float stroke, int color) {
+        line.setColor(color);
+        line.setStrokeWidth(stroke * s);
+        c.drawCircle(x * s, y * s, r * s, line);
+    }
 }
