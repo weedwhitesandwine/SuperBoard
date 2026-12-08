@@ -111,7 +111,7 @@ final class Agenda {
         n.ev = cands.get(i);
         n.cap = caps.get(i) + (cands.size() > 1 ? " · " + (i + 1) + "/" + cands.size() : "");
         if (!n.ev.allDay)
-            for (Calendars.Ev e : timedToday) if (e.start > n.ev.start && n.then.size() < 2) n.then.add(e);
+            for (Calendars.Ev e : timedToday) if (e.start > n.ev.start && e.start > now && n.then.size() < 2) n.then.add(e);
         return n;
     }
 
@@ -320,6 +320,7 @@ final class Agenda {
             Calendars.Ev e = timed.get(i);
             float a = Math.max(h0, (e.start - day0) / 3600000f), bb = Math.min(h1, (e.end - day0) / 3600000f);
             bb = Math.max(bb, a + 30 * f / ph);
+            if (bb > h1) { a = Math.max(h0, a - (bb - h1)); bb = h1; }   // keep a short late event inside the frame
             if (a >= groupEnd) groups.add(new ArrayList<>());
             groups.get(groups.size() - 1).add(i);
             groupEnd = Math.max(groupEnd, bb);

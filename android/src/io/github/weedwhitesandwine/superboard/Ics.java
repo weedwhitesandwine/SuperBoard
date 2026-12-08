@@ -54,6 +54,7 @@ final class Ics {
         Map<String, ZoneId> zones = new HashMap<>();
         ZoneId cal = null;
         Raw cur = null;
+        int nest = 0;   // blocks inside the event (alarms): their SUMMARY, DURATION… aren't the event's
         String tzid = null, inTz = null;
         ZoneOffset std = null, any = null;
         for (String line : lines) {
@@ -65,14 +66,16 @@ final class Ics {
             Map<String, String> params = params(parts);
             if (name.equals("BEGIN")) {
                 String v = value.trim().toUpperCase();
-                if (v.equals("VEVENT")) cur = new Raw();
+                if (cur != null) nest++;
+                else if (v.equals("VEVENT")) { cur = new Raw(); nest = 0; }
                 else if (v.equals("VTIMEZONE")) { tzid = null; std = null; any = null; }
                 else if (v.equals("STANDARD") || v.equals("DAYLIGHT")) inTz = v;
                 continue;
             }
             if (name.equals("END")) {
                 String v = value.trim().toUpperCase();
-                if (v.equals("VEVENT") && cur != null) { raws.add(cur); cur = null; }
+                if (cur != null && nest > 0) nest--;
+                else if (v.equals("VEVENT") && cur != null) { raws.add(cur); cur = null; }
                 else if (v.equals("STANDARD") || v.equals("DAYLIGHT")) inTz = null;
                 else if (v.equals("VTIMEZONE") && tzid != null) {
                     ZoneId z = zoneFor(tzid, null);
@@ -94,6 +97,7 @@ final class Ics {
                 }
                 continue;
             }
+            if (nest > 0) continue;
             switch (name) {
                 case "UID": cur.uid = value.trim(); break;
                 case "SUMMARY": cur.title = unescape(value); break;
@@ -294,14 +298,17 @@ final class Ics {
                 if (len.isNegative()) len = Duration.ZERO;
             }
             Set<String> skip = new HashSet<>();
+            Set<LocalDate> skipDays = new HashSet<>();   // a timed series cancelled by date only
             for (String[] x : r.exdates) {
                 When w = when(x[1], x[0], zones, cal);
-                if (w != null) skip.add(w.isDate() || s.isDate() ? (w.isDate() ? w.date.toString() : w.at.toLocalDate().toString()) : w.key());
+                if (w == null) continue;
+                if (!s.isDate() && w.isDate()) skipDays.add(w.date);
+                else skip.add(w.isDate() || s.isDate() ? (w.isDate() ? w.date.toString() : w.at.toLocalDate().toString()) : w.key());
             }
             if (r.recV == null && moved.containsKey(r.uid)) skip.addAll(moved.get(r.uid));
 
             List<When> starts = new ArrayList<>();
-            if (r.rrule != null && r.recV == null) starts.addAll(recur(s, r.rrule, from.minusDays(Math.max(1, lenDays) + 1), to, zones, cal));
+            if (r.rrule != null && r.recV == null) starts.addAll(recur(s, r.rrule, from.minusDays(Math.max(1, s.isDate() ? lenDays : len.toDays()) + 1), to, zones, cal));
             else starts.add(s);
             for (String[] x : r.rdates) {
                 When w = when(x[1], x[0], zones, cal);
@@ -312,6 +319,7 @@ final class Ics {
             Set<String> seen = new HashSet<>();
             for (When w : starts) {
                 if (!seen.add(w.key()) || skip.contains(w.key())) continue;
+                if (!skipDays.isEmpty() && !w.isDate() && skipDays.contains(w.at.withZoneSameInstant(s.at.getZone()).toLocalDate())) continue;
                 Event ev = new Event();
                 ev.title = r.title.isEmpty() ? "(no title)" : r.title;
                 ev.where = r.where;

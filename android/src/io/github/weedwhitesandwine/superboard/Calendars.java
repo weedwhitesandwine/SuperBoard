@@ -50,7 +50,7 @@ final class Calendars {
     }
 
     // ---------------------------------------------------------------- the list, in the app's settings
-    static List<Cal> list(Prefs p) {
+    static synchronized List<Cal> list(Prefs p) {
         List<Cal> out = new ArrayList<>();
         try {
             JSONArray a = new JSONArray(p.p.getString("cals", "[]"));
@@ -68,7 +68,7 @@ final class Calendars {
         return out;
     }
 
-    static void save(Prefs p, List<Cal> l) {
+    static synchronized void save(Prefs p, List<Cal> l) {
         JSONArray a = new JSONArray();
         try {
             for (Cal c : l) a.put(new JSONObject().put("id", c.id).put("name", c.name).put("url", c.url).put("mark", c.mark));
@@ -89,8 +89,17 @@ final class Calendars {
         return list(p).size() % 3;
     }
 
-    static Cal add(Prefs p, String name, String url, int mark) {
+    /** Changes the list in one step, so a phone adding a calendar and a tap in Settings can't undo each other. */
+    static synchronized void change(Prefs p, java.util.function.Consumer<List<Cal>> fn) {
         List<Cal> l = list(p);
+        fn.accept(l);
+        save(p, l);
+    }
+
+    /** Adds a calendar; refuses one whose address is already in the list (a phone page sent twice). */
+    static synchronized Cal add(Prefs p, String name, String url, int mark) throws Problem {
+        List<Cal> l = list(p);
+        for (Cal x : l) if (x.url.equalsIgnoreCase(url)) throw new Problem("err_dup", x.name);
         Cal c = new Cal();
         c.id = UUID.randomUUID().toString().substring(0, 8);
         c.name = name;
@@ -187,6 +196,7 @@ final class Calendars {
                 JSONObject prev = oldSt == null ? null : oldSt.optJSONObject(c.id);
                 if (prev != null) s.put("ok", prev.optLong("ok")).put("n", prev.optInt("n"));
                 s.put("err", e instanceof Problem ? ((Problem) e).key : "no_connection");
+                if (e instanceof Problem && ((Problem) e).arg != null) s.put("arg", ((Problem) e).arg);
                 if (oldEv != null) for (int i = 0; i < oldEv.length(); i++) if (c.id.equals(oldEv.getJSONObject(i).optString("c"))) ev.put(oldEv.get(i));
             }
             st.put(c.id, s);
@@ -230,7 +240,7 @@ final class Calendars {
         return out;
     }
 
-    /** Per calendar: {count, last good fetch in ms, problem key or ""}. */
+    /** Per calendar: {count, last good fetch in ms, problem key or "", the problem's detail or null}. */
     static Map<String, Object[]> status(Fetch f) {
         Map<String, Object[]> out = new HashMap<>();
         JSONObject j = f.readObj("calendar.json");
@@ -239,7 +249,7 @@ final class Calendars {
         for (java.util.Iterator<String> it = st.keys(); it.hasNext(); ) {
             String id = it.next();
             JSONObject s = st.optJSONObject(id);
-            if (s != null) out.put(id, new Object[]{s.optInt("n"), s.optLong("ok"), s.optString("err")});
+            if (s != null) out.put(id, new Object[]{s.optInt("n"), s.optLong("ok"), s.optString("err"), s.has("arg") ? s.optString("arg") : null});
         }
         return out;
     }

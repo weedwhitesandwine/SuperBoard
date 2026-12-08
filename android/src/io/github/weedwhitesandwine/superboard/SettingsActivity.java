@@ -482,9 +482,7 @@ public class SettingsActivity extends Activity {
             r.setPadding(0, u(4), 0, u(8));
             CalMark m = new CalMark(this, c.mark);
             m.setOnClickListener(v -> {
-                List<Calendars.Cal> l = Calendars.list(prefs);
-                for (Calendars.Cal x : l) if (x.id.equals(c.id)) x.mark = (x.mark + 1) % 3;
-                Calendars.save(prefs, l);
+                Calendars.change(prefs, l -> { for (Calendars.Cal x : l) if (x.id.equals(c.id)) x.mark = (x.mark + 1) % 3; });
                 main();
             });
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(u(34), u(34));
@@ -509,10 +507,8 @@ public class SettingsActivity extends Activity {
                     return;
                 }
                 removing = null;
-                List<Calendars.Cal> l = Calendars.list(prefs);
-                l.removeIf(x -> x.id.equals(c.id));
-                Calendars.save(prefs, l);
-                if (l.isEmpty() && prefs.mode().equals("agenda")) prefs.mode("today");
+                Calendars.change(prefs, l -> l.removeIf(x -> x.id.equals(c.id)));
+                if (!Calendars.any(prefs) && prefs.mode().equals("agenda")) prefs.mode("today");
                 changed();
                 main();
             });
@@ -533,8 +529,11 @@ public class SettingsActivity extends Activity {
         int n = (Integer) s[0];
         long ok = (Long) s[1];
         String err = (String) s[2];
-        String when = ok == 0 ? "" : android.text.format.DateFormat.format(prefs.h24() ? "HH:mm" : "h:mm a", ok).toString();
-        if (!err.isEmpty()) return ok == 0 ? I18n.t(err) : I18n.f("cal_stale", when);
+        String arg = (String) s[3];
+        // the time on the board's own clock (the app's time zone, not necessarily the tablet's)
+        String when = ok == 0 ? "" : java.time.Instant.ofEpochMilli(ok).atZone(prefs.zone())
+                .format(java.time.format.DateTimeFormatter.ofPattern(prefs.h24() ? "HH:mm" : "h:mm a", I18n.locale()));
+        if (!err.isEmpty()) return ok == 0 ? (arg == null ? I18n.t(err) : I18n.f(err, arg)) : I18n.f("cal_stale", when);
         return I18n.f("cal_status", I18n.events(n), when);
     }
 
@@ -638,7 +637,7 @@ public class SettingsActivity extends Activity {
                     if (name.isEmpty()) name = I18n.t("calendar");
                     if (name.length() > 40) name = name.substring(0, 40);
                     Calendars.add(prefs, name, u, Calendars.freeMark(prefs));
-                    msg = I18n.f("added", name, n);
+                    msg = I18n.f("added", name, I18n.events(n));
                     h.post(this::changed);
                 } catch (Calendars.Problem p) {
                     msg = p.words();
