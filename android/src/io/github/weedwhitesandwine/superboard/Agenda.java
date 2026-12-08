@@ -536,12 +536,14 @@ final class Agenda {
         List<Calendars.Ev> rows = new ArrayList<>();
         rows.add(nx.ev);
         rows.addAll(nx.then);
-        if (rows.size() < 3) {   // fill up with the next days' events
+        if (rows.size() < 3) {   // fill up with what's still to come: the rest of today, then the next days
             ZoneId z = b.zone();
             LocalDate today = LocalDate.now(z);
+            long now = System.currentTimeMillis();
             for (Calendars.Ev e : evs) {
                 if (rows.size() >= 3) break;
-                if (rows.contains(e) || !e.startDay(z).isAfter(today) || startMs(e, z) < startMs(nx.ev, z)) continue;
+                boolean ahead = e.allDay ? e.startDay(z).isAfter(today) : e.start > now;
+                if (rows.contains(e) || !ahead || startMs(e, z) < startMs(nx.ev, z)) continue;
                 rows.add(e);
             }
         }
