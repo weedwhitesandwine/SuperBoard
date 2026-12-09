@@ -51,6 +51,7 @@ final class BoardView extends View {
     int page = TODAY;
     boolean menu;
     int battery = -1;
+    boolean lowBattery;   // on battery and low: the board has let go of the screen, so the tablet sleeps as usual
     Bitmap photo;
     String photoNote;   // shown when there are no photos
 
@@ -135,6 +136,28 @@ final class BoardView extends View {
     /** The pages in swipe order; the Agenda only once a calendar is added. */
     int[] pages() {
         return agenda.any() ? new int[]{TODAY, AGENDA, BRIEFING, PICTURES} : new int[]{TODAY, BRIEFING, PICTURES};
+    }
+
+    /** The parts of an update a page shows. */
+    Set<String> needs(int p) {
+        Set<String> s = new HashSet<>();
+        boolean city = prefs.hasCity();
+        if (p == TODAY) {
+            if (city) s.add(Fetch.WEATHER);
+            if (prefs.card().equals("team") && !prefs.teamId().isEmpty()) s.add(Fetch.TEAM);
+            if (prefs.card().equals("quote")) s.add(Fetch.QUOTE);
+            if (agenda.any()) s.add(Fetch.CALENDARS);
+            s.add(Fetch.HOLIDAYS);
+        } else if (p == AGENDA) {
+            if (city) s.add(Fetch.WEATHER);
+            s.add(Fetch.CALENDARS);
+            s.add(Fetch.HOLIDAYS);
+        } else if (p == BRIEFING) {
+            if (city) s.add(Fetch.WEATHER);
+            s.add(Fetch.MARKETS);
+            s.add(Fetch.NEWS);
+        } else if (p == PICTURES && prefs.clockTag() && city) s.add(Fetch.WEATHER);
+        return s;
     }
 
     boolean portrait() {
@@ -286,7 +309,8 @@ final class BoardView extends View {
         else if (lastFailed && System.currentTimeMillis() - lastOk > Math.max(30, prefs.updateMin() * 2) * 60_000L)
             s = I18n.f("offline", hm(lastOk));
         else s = I18n.f("updated", hm(lastOk));
-        if (battery >= 0) s += " · " + battery + "%";
+        if (lowBattery) s += " · " + I18n.f("low_battery", battery);
+        else if (battery >= 0) s += " · " + battery + "%";
         return s;
     }
 

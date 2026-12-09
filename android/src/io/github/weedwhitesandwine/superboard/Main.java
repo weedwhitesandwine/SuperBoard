@@ -18,7 +18,9 @@ import android.view.WindowManager;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -100,7 +102,11 @@ public class Main extends Activity implements BoardView.Host {
         boolean dirty = prefs.p.getBoolean("dirty", false);
         String ok = fetch.read("last-ok");
         long lastOk = ok == null ? 0 : Long.parseLong(ok.trim());
-        if (dirty || now - lastOk >= prefs.updateMin() * 60_000L) {
+        boolean old = false;   // a part the board will show is older than the update interval (the mode may have changed)
+        Set<String> parts = modeParts();
+        parts.addAll(board.needs(board.page));
+        for (String part : parts) old |= fetch.stale(part, prefs.updateMin());
+        if (dirty || old || now - lastOk >= prefs.updateMin() * 60_000L) {
             prefs.p.edit().putBoolean("dirty", false).apply();
             fetchNow();
         } else {
@@ -161,6 +167,7 @@ public class Main extends Activity implements BoardView.Host {
                 if (board.page != BoardView.PICTURES || prefs.clockTag()) redraw = true;
             }
             if (!fetching && now >= nextFetch) fetchNow();
+            else if (!fetching && nextFetch - now > 2 * 60_000L) catchUp();
             if (prefs.mode().equals("turns") && board.page != BoardView.PICTURES && now >= nextSwap) {
                 board.page = nextTurn(board.page);
                 nextSwap = now + prefs.swapMin() * 60_000L;
@@ -193,30 +200,83 @@ public class Main extends Activity implements BoardView.Host {
         return BoardView.TODAY;
     }
 
+    /** On battery and at this level or under, the board stops holding the tablet awake. */
+    private static final int LOW_BATTERY = 20;
+
     private void battery() {
         try {
             Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-            if (i != null) board.battery = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / Math.max(1, i.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
+            if (i == null) return;
+            board.battery = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / Math.max(1, i.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
+            boolean plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+            boolean low = !plugged && board.battery >= 0 && board.battery <= LOW_BATTERY;
+            if (low != board.lowBattery) {
+                // Let go of the screen so the tablet's own sleep and power-off timers run again; plugged in, hold it again.
+                board.lowBattery = low;
+                if (low) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                board.invalidate();
+            }
         } catch (Exception ignored) {
         }
     }
 
+    /** The pages the chosen mode brings up by itself. */
+    private int[] modePages() {
+        switch (prefs.mode()) {
+            case "today": return new int[]{BoardView.TODAY};
+            case "briefing": return new int[]{BoardView.BRIEFING};
+            case "agenda": return new int[]{board.agenda.any() ? BoardView.AGENDA : BoardView.TODAY};
+            case "pictures": return new int[]{BoardView.PICTURES};
+            default:
+                List<Integer> l = new ArrayList<>();
+                for (int p : board.pages()) if (p != BoardView.PICTURES) l.add(p);
+                int[] out = new int[l.size()];
+                for (int j = 0; j < out.length; j++) out[j] = l.get(j);
+                return out;
+        }
+    }
+
+    private Set<String> modeParts() {
+        Set<String> s = new HashSet<>();
+        for (int p : modePages()) s.addAll(board.needs(p));
+        return s;
+    }
+
+    /** An update fetches only what will be seen: the pages the mode brings up, and the page on screen. */
     private void fetchNow() {
+        Set<String> parts = modeParts();
+        parts.addAll(board.needs(board.page));
+        fetch(parts, true);
+    }
+
+    /** Swiped by hand to a page the mode doesn't bring up: fetch whatever of it is older than the update interval. */
+    private void catchUp() {
+        Set<String> stale = new HashSet<>();
+        Set<String> kept = modeParts();   // those come round with the regular update
+        for (String part : board.needs(board.page))
+            if (!kept.contains(part) && fetch.stale(part, prefs.updateMin())) stale.add(part);
+        if (!stale.isEmpty()) fetch(stale, false);
+    }
+
+    private void fetch(Set<String> parts, boolean regular) {
         if (fetching) {   // settings changed during an update: fetch again as soon as this one ends
-            again = true;
+            if (regular) again = true;
             return;
         }
         fetching = true;
         bg.execute(() -> {
-            boolean ok = fetch.all();
+            boolean ok = fetch.all(parts);
             Bitmap lg = fetch.logo();
             h.post(() -> {
                 fetching = false;
                 board.setLogo(lg);
                 board.fetchState(!ok);
-                // a failed try comes round again sooner, so a short drop-out doesn't leave the board stale for long
-                long wait = prefs.updateMin() * 60_000L;
-                nextFetch = System.currentTimeMillis() + (ok ? wait : Math.min(wait, 5 * 60_000L));
+                if (regular) {
+                    // a failed try comes round again sooner, so a short drop-out doesn't leave the board stale for long
+                    long wait = prefs.updateMin() * 60_000L;
+                    nextFetch = System.currentTimeMillis() + (ok ? wait : Math.min(wait, 5 * 60_000L));
+                }
                 board.reload();
                 if (again) {
                     again = false;

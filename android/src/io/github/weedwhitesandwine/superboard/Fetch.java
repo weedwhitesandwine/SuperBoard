@@ -142,9 +142,15 @@ final class Fetch {
         JSONObject old = readObj("markets.json");
         JSONObject out = new JSONObject();
         int ok = 0, tried = 0;
+        long now = System.currentTimeMillis();
         for (String id : prefs.list("markets")) {
             String[] m = Catalog.market(id);
             if (m == null) continue;
+            JSONObject was = old == null ? null : old.optJSONObject(id);
+            if (was != null && !due(was, now)) {   // closed: keep the last prices, ask again once it opens
+                out.put(id, was);
+                continue;
+            }
             tried++;
             try {
                 String q = enc(m[2]);
@@ -168,6 +174,10 @@ final class Fetch {
                 double prev = pts.length() >= 2 ? pts.getDouble(pts.length() - 2) : meta.optDouble("chartPreviousClose", price);
                 JSONObject o = new JSONObject();
                 o.put("price", price).put("prev", prev).put("pts", pts).put("time", meta.optLong("regularMarketTime") * 1000);
+                JSONObject reg = meta.optJSONObject("currentTradingPeriod");
+                reg = reg == null ? null : reg.optJSONObject("regular");
+                if (reg != null) o.put("open", reg.optLong("start") * 1000).put("close", reg.optLong("end") * 1000);
+                o.put("got", now);
                 out.put(id, o);
                 ok++;
             } catch (Exception e) {
@@ -177,9 +187,28 @@ final class Fetch {
             Thread.sleep(250);
         }
         if (ok == 0 && tried > 0) throw new Exception("no market answered");   // keeps the older prices on screen
+        if (tried == 0) {   // every market closed: nothing new to fetch, but the prices on hand count as fresh
+            file("markets.json").setLastModified(now);
+            return false;
+        }
         out.put("_t", System.currentTimeMillis());
         write("markets.json", out.toString());
-        return tried > 0;
+        return true;
+    }
+
+    /** Whether a market is worth asking again. Yahoo gives each market's current or next session: before it opens
+     *  the last prices are final, so it waits; while it's open (and trading, or in its first hour, as Yahoo's
+     *  last-trade time can lag) it's asked at every update; once it's closed it's asked once more for the closing
+     *  price, then once an hour until Yahoo moves on to the next session. A market that's "open" but hasn't traded
+     *  for two hours (a holiday, currencies at the weekend) is asked hourly. */
+    static boolean due(JSONObject m, long now) {
+        long open = m.optLong("open"), close = m.optLong("close"), got = m.optLong("got"), traded = m.optLong("time");
+        if (open == 0 || close == 0 || got == 0) return true;
+        boolean hourly = now - got >= 60 * 60_000L;
+        long settled = close + 30 * 60_000L;
+        if (now < open) return false;   // waiting for the session: the prices on hand are final
+        if (now <= settled) return got < open || now - open < 60 * 60_000L || now - traded < 2 * 60 * 60_000L || hourly;
+        return got < settled || hourly;
     }
 
     // ---------------------------------------------------------------- headlines
@@ -459,16 +488,36 @@ final class Fetch {
     }
 
     /** Fetches everything; true if at least one part came through, or there was nothing to fetch. */
-    boolean all() {
+    // ---------------------------------------------------------------- the parts of an update
+    static final String WEATHER = "weather", MARKETS = "markets", NEWS = "news", TEAM = "team", CALENDARS = "calendars",
+            QUOTE = "quote", HOLIDAYS = "holidays";
+    static final java.util.Set<String> EVERY = new java.util.HashSet<>(java.util.Arrays.asList(WEATHER, MARKETS, NEWS, TEAM, CALENDARS, QUOTE, HOLIDAYS));
+
+    /** When each part was last tried, this session; with its file on disk, how old the part is. */
+    private final java.util.Map<String, Long> tried = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Whether a part was last fetched (or tried) longer ago than the update interval. The quote and the holidays
+     *  never count: they keep their own day and week, and simply come along with the next update. */
+    boolean stale(String part, int updateMin) {
+        if (part.equals(QUOTE) || part.equals(HOLIDAYS)) return false;
+        String name = part.equals(CALENDARS) ? "calendar.json" : part + ".json";
+        long t = Math.max(file(name).lastModified(), tried.containsKey(part) ? tried.get(part) : 0);
+        return System.currentTimeMillis() - t >= updateMin * 60_000L;
+    }
+
+    /** Fetches the parts asked for (the ones some page that will come up needs), nothing else. */
+    boolean all(java.util.Set<String> parts) {
         int good = 0, bad = 0;   // parts that fetched, parts that failed; a part with nothing to fetch counts as neither
-        try { if (weather()) good++; } catch (Exception e) { bad++; Log.w(TAG, "weather: " + e); }
-        try { if (markets()) good++; } catch (Exception e) { bad++; Log.w(TAG, "markets: " + e); }
-        try { if (news()) good++; } catch (Exception e) { bad++; Log.w(TAG, "news: " + e); }
-        try { if (team()) good++; } catch (Exception e) { bad++; Log.w(TAG, "team: " + e); }
-        try { if (Calendars.fetch(this, prefs)) good++; } catch (Exception e) { bad++; Log.w(TAG, "calendars: " + e); }
+        long now = System.currentTimeMillis();
+        for (String part : parts) tried.put(part, now);
+        if (parts.contains(WEATHER)) try { if (weather()) good++; } catch (Exception e) { bad++; Log.w(TAG, "weather: " + e); }
+        if (parts.contains(MARKETS)) try { if (markets()) good++; } catch (Exception e) { bad++; Log.w(TAG, "markets: " + e); }
+        if (parts.contains(NEWS)) try { if (news()) good++; } catch (Exception e) { bad++; Log.w(TAG, "news: " + e); }
+        if (parts.contains(TEAM)) try { if (team()) good++; } catch (Exception e) { bad++; Log.w(TAG, "team: " + e); }
+        if (parts.contains(CALENDARS)) try { if (Calendars.fetch(this, prefs)) good++; } catch (Exception e) { bad++; Log.w(TAG, "calendars: " + e); }
         boolean ok = good > 0 || bad == 0;
-        try { quote(); } catch (Exception e) { Log.w(TAG, "quote: " + e); }
-        try { holidays(); } catch (Exception e) { Log.w(TAG, "holidays: " + e); }
+        if (parts.contains(QUOTE)) try { quote(); } catch (Exception e) { Log.w(TAG, "quote: " + e); }
+        if (parts.contains(HOLIDAYS)) try { holidays(); } catch (Exception e) { Log.w(TAG, "holidays: " + e); }
         if (ok) write("last-ok", String.valueOf(System.currentTimeMillis()));
         try { tidy(); } catch (Exception e) { Log.w(TAG, "tidy: " + e); }
         return ok;

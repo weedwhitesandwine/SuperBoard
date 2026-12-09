@@ -34,7 +34,7 @@ Swipe left or right to move between them. Tap anywhere for the menu: **Settings*
 - **Markets**: about 60 to choose from: stock indices across the world, government bonds, currencies, commodities and crypto.
 - **Headlines**: 50 sources, grouped by region and language ([full list](#where-the-information-comes-from)). Tick any mix; their stories take turns.
 - **What's on screen**: Today only, Briefing only, Agenda only (once you've added a calendar), the pages taking turns (every 1, 5 or 15 minutes, or every hour), or Pictures only. Swiping by hand always works.
-- **Update every** 1, 5, 15 or 30 minutes, 1 hour or 6 hours.
+- **Update every** 1, 5, 15 or 30 minutes, 1 hour or 6 hours. An update fetches only what the pages you've chosen show (Today only never fetches headlines or markets); swipe to another page and whatever it shows is fetched then, if it's older than that. Each market is fetched only while it's open, and once more for its closing price.
 - **Each photo shows for** 30 seconds, 1, 5 or 15 minutes, or 1 hour. Or show **one photo only**, chosen from a grid.
 - **Photos come from**: SuperBoard's own folder, or any folder you choose on the tablet or an SD card.
 
@@ -126,11 +126,12 @@ Leaving it any other way (Home, a gesture, another app) closes it too, so it nev
 
 ## Sleep, power-off and battery
 
-**While SuperBoard is open, the tablet stays awake.** Like a wall clock, it holds the screen on, so the Supernote's own auto-sleep and auto power-off timers don't run: the tablet won't go to sleep or switch itself off for as long as the board is showing, on battery too.
+**While SuperBoard is open, the tablet stays awake.** Like a wall clock, it holds the screen on, so the Supernote's own auto-sleep and auto power-off timers don't run: the tablet won't go to sleep or switch itself off for as long as the board is showing, until the battery runs low.
 
 - **Leave SuperBoard** (Close, Home, a gesture or another app) and it closes; the tablet's own sleep and power-off settings apply again straight away.
 - **Press the power button** and the tablet sleeps as usual. SuperBoard stays open underneath and is there again when you wake it. This is the one way of leaving it that doesn't close it.
-- **On battery, an open board drains the tablet in time.** For a board that's always up, keep the tablet on its charger. If you open it on battery, close it when you're done, or it will run until the battery is flat.
+- **On battery, an open board drains the tablet in time.** For a board that's always up, keep the tablet on its charger. If you open it on battery, close it when you're done.
+- **At 20% on battery it lets go.** The status line says "battery low, the tablet will sleep as usual", and the Supernote's own sleep and power-off timers run again, so a forgotten board never runs the battery flat. Plug the tablet in and the board holds the screen on again.
 - **Updating less often** (every 30 minutes or every hour) uses less power than every minute.
 
 ## Where the information comes from
