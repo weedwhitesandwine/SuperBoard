@@ -2,6 +2,15 @@
 
 # SuperBoard
 
+## Which version do I need?
+
+| Your Supernote | Get this one |
+|---|---|
+| **Manta** (A5 X2) or **Nomad** (A6 X2) | **SuperBoard**: [download](https://github.com/weedwhitesandwine/SuperBoard/releases/latest) · [about](https://github.com/weedwhitesandwine/SuperBoard) |
+| **A5 X** or **A6 X** | **SuperBoardX**: [download](https://github.com/weedwhitesandwine/SuperBoardX/releases/latest) · [about](https://github.com/weedwhitesandwine/SuperBoardX) |
+
+They're the same app. SuperBoardX is built for the older tablets, which run Android 8.1; SuperBoard needs Android 10, so on an A5 X or A6 X it won't install ("Requires newer sdk version #29").
+
 A **dashboard and picture frame for the Supernote** Manta and Nomad. Open it and the tablet becomes a calm, e-ink wall board: the time, the weather, the week ahead, your calendars, the headlines, the markets and your team's next match. Or a slideshow of your own photos.
 
 It is an ordinary app you open and close. While it's open it keeps the tablet awake ([see below](#sleep-power-off-and-battery)). It doesn't run in the background, doesn't start by itself and doesn't change anything else on the tablet: close it and your Supernote is exactly as before. Uninstall it and it's gone.
