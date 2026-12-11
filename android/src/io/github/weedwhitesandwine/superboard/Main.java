@@ -420,10 +420,25 @@ public class Main extends Activity implements BoardView.Host {
             if (x < board.W() / 3) { step(-1); return; }
             if (x > board.W() * 2 / 3) { step(1); return; }
         }
+        String url = board.articleAt(x, y);
+        if (url != null) {
+            open(url);
+            return;
+        }
         board.menu = true;
         menuUntil = System.currentTimeMillis() + 20_000;
         board.invalidate();
         tick.run();
+    }
+
+    /** Opens an article in the browser; leaving the board for it closes SuperBoard (see onPause). */
+    private void open(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {   // no browser on the tablet
+            android.widget.Toast.makeText(this, I18n.t("no_browser"), android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override

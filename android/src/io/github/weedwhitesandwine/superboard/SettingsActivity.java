@@ -443,6 +443,12 @@ public class SettingsActivity extends Activity {
 
         // column 3: headline sources
         c3.addView(h2(I18n.t("news")));
+        c3.addView(markRow(I18n.t("links"), prefs.links(), false, 16, () -> {
+            prefs.links(!prefs.links());
+            if (prefs.links()) changed();   // headlines kept from before 1.2.5 have no addresses
+            main();
+        }));
+        c3.addView(note(I18n.t("links_note")));
         List<String> on = prefs.list("sources");
         String group = null;
         for (String[] src : orderedSources()) {

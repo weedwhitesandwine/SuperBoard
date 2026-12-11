@@ -764,7 +764,30 @@ final class BoardView extends View {
         marketsColumn(pad + lw + gap, y0, mkW, bottom - y0, n, 1);
     }
 
+    /** Where the headlines were last drawn (x, y, width, height in units), each with its article's address. */
+    private final List<float[]> linkBox = new ArrayList<>();
+    private final List<String> linkUrl = new ArrayList<>();
+
+    private void link(JSONObject it, float x, float y, float w, float h) {
+        String url = it.optString("url");
+        if (url.isEmpty()) return;
+        linkBox.add(new float[]{x, y, w, h});
+        linkUrl.add(url);
+    }
+
+    /** The address of the article whose headline is at x, y in units, or null. */
+    String articleAt(float x, float y) {
+        if (page != BRIEFING || !prefs.links()) return null;
+        for (int i = 0; i < linkBox.size(); i++) {
+            float[] b = linkBox.get(i);
+            if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3]) return linkUrl.get(i);
+        }
+        return null;
+    }
+
     private void newsColumn(float x, float y, float w, float h, boolean n) {
+        linkBox.clear();
+        linkUrl.clear();
         JSONArray items = news == null ? null : news.optJSONArray("items");
         if (items == null || items.length() == 0) {
             k.text(k.fit(prefs.list("sources").isEmpty() ? I18n.t("no_sources") : I18n.t("loading"), 20, 500, w), x, y + 30, 20, 500, Ink.MID, -1);
@@ -779,6 +802,7 @@ final class BoardView extends View {
             String desc = lead.optString("desc");
             if (!desc.isEmpty() && !desc.equals(lead.getString("title")))
                 yy += k.para(desc, x, yy + (n ? 6 : 10), w, n ? 16 : 20, 400, 0xFF222222, n ? 2 : 3, 1.3f, false) + (n ? 6 : 10);
+            link(lead, x, y, w, yy - y);
             yy += n ? 14 : 18;
             k.hline(x, x + w, yy, 1.5f, Ink.INK);
             yy += n ? 12 : 16;
@@ -791,6 +815,7 @@ final class BoardView extends View {
                     float cx = x + col * (cw + cg);
                     float kh = kicker(it, cx, yy, cw, n);
                     float ph = k.para(it.getString("title"), cx, yy + kh + 2, cw, hs, 600, Ink.INK, 3, 1.08f, true);
+                    link(it, cx, yy, cw, kh + 2 + ph);
                     rowH = Math.max(rowH, kh + 2 + ph);
                 }
                 yy += rowH + (n ? 12 : 16);
@@ -805,6 +830,7 @@ final class BoardView extends View {
                 String tag = it.optString("src").toUpperCase(I18n.locale());
                 float tw = k.text(tag, x, yy + (n ? 6 : 8) + ls, n ? 11 : 12, 800, 0xFF333333, -1, false, 0.1f);
                 k.text(k.fit(it.getString("title"), ls, 500, w - tw - 10), x + tw + 10, yy + (n ? 6 : 8) + ls, ls, 500, Ink.INK, -1);
+                link(it, x, yy, w, lineH);
                 yy += lineH;
             }
         } catch (Exception ignored) {

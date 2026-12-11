@@ -112,6 +112,9 @@ final class Prefs {
         return orient().equals("portrait") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
     }
+    /** Tapping a headline on the Briefing opens its article in the browser (which closes SuperBoard). */
+    boolean links() { return p.getBoolean("links", false); }
+    void links(boolean v) { p.edit().putBoolean("links", v).apply(); }
     boolean clockTag() { return p.getBoolean("clockTag", true); }
     void clockTag(boolean v) { p.edit().putBoolean("clockTag", v).apply(); }
     int page() { return p.getInt("page", 0); }

@@ -213,7 +213,7 @@ final class Fetch {
 
     // ---------------------------------------------------------------- headlines
     static final class Item {
-        String src, title, desc;
+        String src, title, desc, url;
         long t;
     }
 
@@ -239,7 +239,8 @@ final class Fetch {
                     Item it = l.get(i);
                     any = true;
                     if (!seen.add(it.title.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", ""))) continue;
-                    arr.put(new JSONObject().put("src", it.src).put("title", it.title).put("desc", it.desc == null ? "" : it.desc).put("t", it.t));
+                    arr.put(new JSONObject().put("src", it.src).put("title", it.title).put("desc", it.desc == null ? "" : it.desc)
+                            .put("t", it.t).put("url", it.url == null ? "" : it.url));
                 }
             }
             if (!any) break;
@@ -275,7 +276,12 @@ final class Fetch {
                         case "description": case "summary": if (cur.desc == null) cur.desc = clean(x.nextText()); break;
                         case "link": {
                             String h = x.getAttributeValue(null, "href");
-                            link = h != null ? h : x.nextText();
+                            if (h == null) h = x.nextText();
+                            else {   // Atom: an entry can also link to its comments or to the feed itself
+                                String rel = x.getAttributeValue(null, "rel");
+                                if (rel != null && !rel.equals("alternate")) break;
+                            }
+                            if (link == null) link = h;
                             break;
                         }
                         case "pubDate": case "dc:date": case "updated": case "published": if (cur.t == 0) cur.t = date(x.nextText()); break;
@@ -284,6 +290,7 @@ final class Fetch {
                 }
             } else if (ev == XmlPullParser.END_TAG && cur != null && (x.getName().equals("item") || x.getName().equals("entry"))) {
                 boolean skip = link != null && SKIP.matcher(link).find();
+                cur.url = webAddress(s[4], link);
                 if (cur.title != null && !cur.title.isEmpty() && !skip) out.add(cur);
                 cur = null;
                 if (out.size() >= 25) break;
@@ -294,15 +301,28 @@ final class Fetch {
 
     private List<Item> cnn(String[] s) throws Exception {
         String h = get(s[4]);
-        Matcher m = Pattern.compile("<li class=\"card--lite\">\\s*<a href=\"[^\"]+\">\\s*(.*?)\\s*</a>", Pattern.DOTALL).matcher(h);
+        Matcher m = Pattern.compile("<li class=\"card--lite\">\\s*<a href=\"([^\"]+)\">\\s*(.*?)\\s*</a>", Pattern.DOTALL).matcher(h);
         List<Item> out = new ArrayList<>();
         while (m.find() && out.size() < 25) {
             Item it = new Item();
             it.src = s[3];
-            it.title = clean(m.group(1));
+            it.url = webAddress(s[4], m.group(1));
+            it.title = clean(m.group(2));
             if (!it.title.isEmpty()) out.add(it);
         }
         return out;
+    }
+
+    /** An article's full address (a feed may give it relative to its own), or "" unless it's an ordinary web page. */
+    static String webAddress(String base, String link) {
+        if (link == null || link.trim().isEmpty()) return "";
+        try {
+            java.net.URL u = new java.net.URL(new java.net.URL(base), link.trim());
+            String p = u.getProtocol().toLowerCase(Locale.ROOT);
+            return (p.equals("http") || p.equals("https")) && !u.getHost().isEmpty() ? u.toString() : "";
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     static String clean(String s) {
